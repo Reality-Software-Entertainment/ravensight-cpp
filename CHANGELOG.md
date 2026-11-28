@@ -14,8 +14,11 @@ Scrub contract version 7 and the shared log severity mapping.
   after `.` or `::`) or a path. A path needs a leading `/` or a real
   extension after it (a dot, 1 to 6 letters or digits, then the end or a
   character outside the run alphabet), and every piece made of plain words under 32
-  characters whose digits sit at the end. So digit-free secrets and secrets
-  shaped like paths are no longer sent.
+  characters whose digits sit at the end, with no doubled, leading or
+  trailing `_` or `-`. A `(` followed by a combining mark is not a call. So
+  digit-free secrets and secrets shaped like paths are no longer sent.
+* A Windows home folder is scrubbed after any character, as on the server
+  (`1C:\Users\ann\...` becomes `1~\...`).
 * Scrubbing no longer runs a rule whose required character is absent from
   the text (`://` for URLs and so on), and the email rule is a linear scan
   instead of a regex, so a long run of letters is no longer rescanned from
@@ -24,7 +27,7 @@ Scrub contract version 7 and the shared log severity mapping.
 * `ravensight::log` and `log_sink()`: a line at `LogLevel::error` is sent
   with `rs_severity: "error"` (was `"warning"`), and a `critical` line with
   `"critical"`, matching the Godot SDK.
-* `tests/fixtures/scrub-vectors.json` is version 7 (59 cases), and each
+* `tests/fixtures/scrub-vectors.json` is version 7 (68 cases), and each
   case is scrubbed twice to check idempotence.
 
 ## [0.6.0] - 2026-11-21

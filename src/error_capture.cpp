@@ -166,19 +166,52 @@ bool is_word_part(const std::string& p) {
     return true;
 }
 
-/// Made of words: split on '_' or '-', every part empty or a word part.
-bool is_words(const std::string& text, std::size_t begin, std::size_t end) {
+/// Made of words: split on '_' or '-', every part empty or a word part. A
+/// path piece (`allow_empty` false) has no empty part: no doubled, leading
+/// or trailing separator, as in version 6.
+bool is_words(const std::string& text, std::size_t begin, std::size_t end, bool allow_empty = true) {
     std::size_t start = begin;
     for (std::size_t i = begin; i <= end; ++i) {
         if (i < end && text[i] != '_' && text[i] != '-') {
             continue;
         }
-        if (i > start && !is_word_part(text.substr(start, i - start))) {
+        if (i == start) {
+            if (!allow_empty) {
+                return false;
+            }
+        } else if (!is_word_part(text.substr(start, i - start))) {
             return false;
         }
         start = i + 1;
     }
     return true;
+}
+
+/// A combining mark (U+0300-036F, U+1AB0-1AFF, U+1DC0-1DFF, U+20D0-20FF,
+/// U+FE20-FE2F) decoded from the UTF-8 at `at`. All are 2 or 3 bytes.
+bool is_combining_mark_at(const std::string& text, std::size_t at) {
+    if (at >= text.size()) {
+        return false;
+    }
+    const auto b = [&](std::size_t k) { return static_cast<unsigned char>(text[k]); };
+    unsigned cp = 0;
+    if ((b(at) & 0xE0) == 0xC0 && at + 1 < text.size() && (b(at + 1) & 0xC0) == 0x80) {
+        cp = ((b(at) & 0x1Fu) << 6) | (b(at + 1) & 0x3Fu);
+    } else if ((b(at) & 0xF0) == 0xE0 && at + 2 < text.size() && (b(at + 1) & 0xC0) == 0x80 &&
+               (b(at + 2) & 0xC0) == 0x80) {
+        cp = ((b(at) & 0x0Fu) << 12) | ((b(at + 1) & 0x3Fu) << 6) | (b(at + 2) & 0x3Fu);
+    } else {
+        return false;
+    }
+    return (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF) ||
+           (cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x20D0 && cp <= 0x20FF) ||
+           (cp >= 0xFE20 && cp <= 0xFE2F);
+}
+
+/// A '(' at `at` that opens a call: a combining mark right after it fails
+/// closed, so it is not a call.
+bool is_call_at(const std::string& text, std::size_t at) {
+    return at < text.size() && text[at] == '(' && !is_combining_mark_at(text, at + 1);
 }
 
 /// A name: no digit, no '/', made of words, where code names sit: followed
@@ -192,8 +225,8 @@ bool is_name(const std::string& text, std::size_t begin, std::size_t end) {
     if (!is_words(text, begin, end)) {
         return false;
     }
-    const bool call = (end < text.size() && text[end] == '(') ||
-                      (end + 1 < text.size() && text[end] == ' ' && text[end + 1] == '(');
+    const bool call =
+        is_call_at(text, end) || (end < text.size() && text[end] == ' ' && is_call_at(text, end + 1));
     const bool member = (begin >= 1 && text[begin - 1] == '.') ||
                         (begin >= 2 && text[begin - 2] == ':' && text[begin - 1] == ':');
     return call || member;
@@ -228,7 +261,7 @@ bool is_path(const std::string& text, std::size_t begin, std::size_t end) {
         if (i < end && text[i] != '/') {
             continue;
         }
-        if (i - start >= 32 || !is_words(text, start, i)) {
+        if (i > start && (i - start >= 32 || !is_words(text, start, i, false))) {
             return false;
         }
         start = i + 1;
@@ -337,7 +370,7 @@ std::string scrub(const std::string& input) {
     // A home folder is the whole segment up to the next slash, quote, <, >,
     // ':' or end of line, spaces included (contract 5): a name can be Jo Ann.
     static const regex home_windows(
-        R"(\b[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^/\\'"<>:\r\n]+)", ECMAScript | icase);
+        R"([A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^/\\'"<>:\r\n]+)", ECMAScript | icase);
     static const regex home_unix(R"(/(?:Users|home)/[^/\\'"<>:\r\n]+)");
     static const regex ipv4(R"(\b(?:\d{1,3}\.){3}\d{1,3}\b)");
     static const regex ipv6_full(R"(\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b)", ECMAScript | icase);

@@ -296,6 +296,51 @@
       "name": "short engine acronym with a trailing digit stays",
       "in": "at /Game/UE5/Textures/Arena_Night_Variant_Two",
       "out": "at /Game/UE5/Textures/Arena_Night_Variant_Two"
+    },
+    {
+      "name": "combining mark after the paren is not a call",
+      "in": "at Inventory_Slot_Long_Handler_ForTheMenu(́x)",
+      "out": "at [token](́x)"
+    },
+    {
+      "name": "combining mark after a space and paren is not a call",
+      "in": "at Inventory_Slot_Long_Handler_ForTheMenu (⃐x)",
+      "out": "at [token] (⃐x)"
+    },
+    {
+      "name": "combining mark after the dot is not a member",
+      "in": "at .́Inventory_Slot_Long_Handler_ForTheMenu end",
+      "out": "at .́[token] end"
+    },
+    {
+      "name": "combining mark after the scope is not a member",
+      "in": "at Slot::́Inventory_Slot_Long_Handler_ForTheMenu end",
+      "out": "at Slot::́[token] end"
+    },
+    {
+      "name": "plain paren after a long name is a call",
+      "in": "at Inventory_Slot_Long_Handler_ForTheMenu(x)",
+      "out": "at Inventory_Slot_Long_Handler_ForTheMenu(x)"
+    },
+    {
+      "name": "path piece with doubled separators is a token",
+      "in": "k /x9--/y9__/z9-_/w9/v9/u9/t9/s9/r9/q9",
+      "out": "k [token]"
+    },
+    {
+      "name": "path piece with a leading underscore is a token",
+      "in": "at /__init__/game2/scripts/inventory_slot.gd:3",
+      "out": "at [token].gd:3"
+    },
+    {
+      "name": "home folder inside a long path, home rule first",
+      "in": "at /Users/jo2b9x/Projects/game/scripts/player_controller.gd:3",
+      "out": "at ~/Projects/game/scripts/player_controller.gd:3"
+    },
+    {
+      "name": "windows home after a digit",
+      "in": "x 1C:\\Users\\ann\\game\\a.gd",
+      "out": "x 1~\\game\\a.gd"
     }
   ]
 }
