@@ -323,10 +323,10 @@ the same hold.
 * **Scrubbed on the device** before queueing, with the server's rules:
   emails become `[email]`; `Bearer` tokens, JWT-shaped strings, `gt_` keys
   and runs of 32 or more of `A-Z a-z 0-9 + / = _ -` become `[token]`,
-  with or without a digit, unless the run is a name made of plain words
-  with no digit (`very_long_function_name`) or a file path whose every `/`
-  piece is a plain word and that starts with `/` or ends in a file
-  extension (scrub contract version 7); IPv4 and IPv6 become `[ip]`; `/Users/<name>`,
+  with or without a digit, unless the run is a code name in a call or
+  member place (`menu.on_pointer_click_handler`, `f_name(`) or a path that
+  starts with `/` or ends in a real file extension, every piece made of
+  plain words under 32 characters (scrub contract version 7); IPv4 and IPv6 become `[ip]`; `/Users/<name>`,
   `/home/<name>`, `C:\Users\<name>` and `C:\Documents and Settings\<name>`
   become `~`, the whole name, spaces included; a URL loses its query,
   fragment and `user:password@`. Text is cut to 4 times the field's limit

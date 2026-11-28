@@ -8,17 +8,23 @@ Scrub contract version 7 and the shared log severity mapping.
 
 ### Fixed
 
-* Scrubbing: a run of 32 or more of `A-Z a-z 0-9 + / = _ -` with no digit
-  is now `[token]` unless it is a name made of plain words, so a digit-free
-  secret (mixed case, base64 with `+` or `=`) is no longer sent. A run with
-  a `/` stays only when its pieces are plain words AND it starts with `/`
-  or is followed by a file extension, so a secret shaped like a path is
-  caught. A single name part of 32 or more characters and a relative
-  folder with no extension are now `[token]` too.
+* Scrubbing (contract version 7): a run of 32 or more of
+  `A-Z a-z 0-9 + / = _ -` is `[token]` with or without a digit, unless it is
+  a code name in a call or member place (followed by `(` or ` (`, or right
+  after `.` or `::`) or a path. A path needs a leading `/` or a real
+  extension after it (a dot, 1 to 6 letters or digits, then the end or
+  another character), and every piece made of plain words under 32
+  characters whose digits sit at the end. So digit-free secrets and secrets
+  shaped like paths are no longer sent.
+* Scrubbing no longer runs a rule whose required character is absent from
+  the text (`@` for emails, `://` for URLs and so on). The output is
+  unchanged; one long run of letters is no longer rescanned from every
+  position.
 * `ravensight::log` and `log_sink()`: a line at `LogLevel::error` is sent
   with `rs_severity: "error"` (was `"warning"`), and a `critical` line with
   `"critical"`, matching the Godot SDK.
-* `tests/fixtures/scrub-vectors.json` is version 7.
+* `tests/fixtures/scrub-vectors.json` is version 7 (59 cases), and each
+  case is scrubbed twice to check idempotence.
 
 ## [0.6.0] - 2026-11-21
 

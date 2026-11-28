@@ -65,6 +65,10 @@ RS_TEST(scrub_matches_every_shared_vector) {
         if (!CHECK_EQ(out, c.get_string("out", ""))) {
             std::printf("    case: %s\n", c.get_string("name", "").c_str());
         }
+        // Idempotent: text the SDK scrubbed scrubs the same on the server.
+        if (!CHECK_EQ(scrub(out), out)) {
+            std::printf("    not idempotent: %s\n", c.get_string("name", "").c_str());
+        }
     }
 }
 
@@ -76,10 +80,21 @@ RS_TEST(scrub_catches_secrets_with_slashes) {
 }
 
 RS_TEST(scrub_v7_needs_words_or_path_evidence) {
-    // Contract version 7: one name part of 32 or more characters is a token,
-    // and a slashed run needs a leading '/' or an extension to stay a path.
+    // Contract version 7: a digit-free name stays only in a call or member
+    // place, and a slashed run needs path evidence to stay a path.
+    // A word-shaped name outside a call or member place is a token.
     CHECK_EQ(scrub("OnPointerClickHandlerImplementationForTheMenu failed"),
              std::string("[token] failed"));
+    // Every part is under 32 characters, CamelCase too, even in a member place.
+    CHECK_EQ(scrub("at Menu.OnPointerClickHandlerImplementationForTheMenu"),
+             std::string("at Menu.[token]"));
+    CHECK_EQ(scrub("at menu.on_pointer_click_handler_for_the_main_menu_screen"),
+             std::string("at menu.on_pointer_click_handler_for_the_main_menu_screen"));
+    // A real extension is 1 to 6 letters or digits; all caps with a digit is
+    // at most 3 characters.
+    CHECK_EQ(scrub("at src/levels/world/chapter/boss_fight/arena_spawner.cppsource now"),
+             std::string("at [token].cppsource now"));
+    CHECK_EQ(scrub("at /Game/UE5/X86/Arena_Night_Variant_Two/AB12"), std::string("at [token]"));
     CHECK_EQ(scrub("cfg ab12cd/ef34gh/ij56kl/mn78op/qr90st/uv12wx"), std::string("cfg [token]"));
     CHECK_EQ(scrub("at /Game/Maps/Level2/Sublevels/Arena_Night_Variant_Two"),
              std::string("at /Game/Maps/Level2/Sublevels/Arena_Night_Variant_Two"));
@@ -89,7 +104,7 @@ RS_TEST(scrub_v7_needs_words_or_path_evidence) {
 
 RS_TEST(scrub_leaves_code_and_paths_alone) {
     const std::string untouched[] = {
-        "OnPointerClick_HandlerImplementation_ForTheMenu failed",
+        "OnPointerClick_HandlerImplementation_ForTheMenu() failed",
         "at on_pointer_click_handler_for_the_menu (menu.cpp:4)",
         // The digit rule needs a digit in the RUN, and '/' ends a run, so a
         // long asset path with digits in it survives.
@@ -103,6 +118,22 @@ RS_TEST(scrub_leaves_code_and_paths_alone) {
         CHECK_EQ(scrub(text), text);
     }
     CHECK_EQ(scrub(""), std::string(""));
+}
+
+RS_TEST(scrub_field_is_fast_on_one_huge_word_shaped_run) {
+    // The long-run checks on one run the size of the 4x cut stay linear.
+    for (const std::string unit : {"Ab", "Abc1", "a", "Ab_", "ab1/", "/Ab", "a1b2"}) {
+        std::string huge;
+        while (huge.size() < 200000) {
+            huge += unit;
+        }
+        const auto started = std::chrono::steady_clock::now();
+        const std::string out = scrub_field(huge + "()", error_stack_chars);
+        const double seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        CHECK(seconds < 1.0);
+        CHECK(out.size() <= error_stack_chars);
+    }
 }
 
 RS_TEST(scrub_is_idempotent) {

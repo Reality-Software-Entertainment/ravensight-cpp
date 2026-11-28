@@ -37,10 +37,10 @@ No live service requests, pushes, tags or publication were performed.
 
 ## 0.6.1: scrub contract version 7 and log severity (November 28, 2026)
 
-- Branch `feat/scrub-v7`. `tests/fixtures/scrub-vectors.json` is version 7 (38 cases); the
-  new cases failed before the change and pass after it.
+- Branch `feat/scrub-v7`. `tests/fixtures/scrub-vectors.json` is version 7 (59 cases); the
+  new cases failed before the change and pass after it, and a second scrub changes nothing.
 - `ravensight::log` sends `error` for `LogLevel::error` and `critical` for `critical`.
-- `cmake` Release build and `ctest` on macOS (Apple clang): 262 tests, zero failures.
+- `cmake` Debug and Release builds and `ctest` on macOS (Apple clang): 263 tests, zero failures.
 - Not run: Windows (MSVC), Linux, a packaged game. Not tagged, pushed to GitHub or published.
 
 ## 0.6.0: identify players who sign in (November 19, 2026)

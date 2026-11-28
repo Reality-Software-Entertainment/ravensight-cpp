@@ -158,7 +158,7 @@
       "out": "token [token] end"
     },
     {
-      "name": "camel case name of 32 or more is a token",
+      "name": "long camel case name with no call or member context is a token",
       "in": "at SomeVeryLongCamelCaseClassNameWithoutDigits.Run",
       "out": "at [token].Run"
     },
@@ -191,6 +191,111 @@
       "name": "scheme path with no extension stays",
       "in": "open user://saves/profile_slot2/autosave_backup failed",
       "out": "open user://saves/profile_slot2/autosave_backup failed"
+    },
+    {
+      "name": "url path with opaque ids is a token",
+      "in": "GET https://api.example.com/v1/download/abc123def456ghi789/tok9f86d081884c7d",
+      "out": "GET https://api.example.[token]"
+    },
+    {
+      "name": "absolute path with opaque ids is a token",
+      "in": "load /v1/download/abc123def456ghi789/tok9f86d081884c7d",
+      "out": "load [token]"
+    },
+    {
+      "name": "path with one secret-looking segment is a token",
+      "in": "open /Game/Maps/k7mdeng2bpx/Level2/Arena_Night.umap",
+      "out": "open [token].umap"
+    },
+    {
+      "name": "digit-free dash secret is a token",
+      "in": "token xkcd-qwer-tyui-opas-dfgh-jklz-xcvb sent",
+      "out": "token [token] sent"
+    },
+    {
+      "name": "digit-free underscore secret is a token",
+      "in": "key correct_horse_battery_staple_lamp_river ok",
+      "out": "key [token] ok"
+    },
+    {
+      "name": "quoted digit-free secret is a token",
+      "in": "api key 'correct_horse_battery_staple_lamp_river'",
+      "out": "api key '[token]'"
+    },
+    {
+      "name": "name with no call or member context is a token",
+      "in": "signal _on_inventory_slot_gui_input_received failed",
+      "out": "signal [token] failed"
+    },
+    {
+      "name": "method after a dot stays",
+      "in": "at Player.handle_inventory_slot_gui_input_received()",
+      "out": "at Player.handle_inventory_slot_gui_input_received()"
+    },
+    {
+      "name": "cpp member after a scope stays",
+      "in": "at Inventory::on_inventory_slot_gui_input_received",
+      "out": "at Inventory::on_inventory_slot_gui_input_received"
+    },
+    {
+      "name": "request message with a long path is a token",
+      "in": "POST api.example.com/v1/leaderboards/weekly/global 500",
+      "out": "POST api.example.[token] 500"
+    },
+    {
+      "name": "path before a long run is a token, the same on a second scrub",
+      "in": "dir addons/inventory/ui/slots/controller.wJalrXUtnFEMIKMDENGbPxRfiCYEXAMPLEKEY end",
+      "out": "dir [token].[token] end"
+    },
+    {
+      "name": "path piece of 32 or more characters is a token",
+      "in": "at Assets/Scripts/SomeVeryLongCamelCaseClassNameWithoutDigits.cs:12",
+      "out": "at [token].cs:12"
+    },
+    {
+      "name": "absolute path with a blob piece is a token",
+      "in": "at /ab12cd/ef34gh/ij56kl/mn78op/qr90st",
+      "out": "at [token]"
+    },
+    {
+      "name": "path-shaped run with a long dotted suffix is a token",
+      "in": "load addons/inventory/ui/slots/controller.a1b2c3d4e5 now",
+      "out": "load [token].a1b2c3d4e5 now"
+    },
+    {
+      "name": "relative path with a short extension stays",
+      "in": "open Content/Maps/Arena/Sublevels/Level2.umap now",
+      "out": "open Content/Maps/Arena/Sublevels/Level2.umap now"
+    },
+    {
+      "name": "extension followed by run characters is not an extension",
+      "in": "at addons/inventory/ui/slots/controller.gd_wJalrXUtnFEMIKMDENGbPxRfiCYEXAMPLEKEY",
+      "out": "at [token].[token]"
+    },
+    {
+      "name": "run after a dot is not a path",
+      "in": "cfg.inventory/slots/controller/arena_night_variant end",
+      "out": "cfg.[token] end"
+    },
+    {
+      "name": "camel case name of 32 or more is a token even in a call",
+      "in": "at Menu.SomeVeryLongCamelCaseClassNameWithoutDigits()",
+      "out": "at Menu.[token]()"
+    },
+    {
+      "name": "short extension before a colon stays",
+      "in": "at res://addons/inventory/ui/slots/inventory_slot.gd:3",
+      "out": "at res://addons/inventory/ui/slots/inventory_slot.gd:3"
+    },
+    {
+      "name": "grouped uppercase blobs in a path are a token",
+      "in": "load /AB12/CD34/EF56/GH78/IJ90/KL12/MN34",
+      "out": "load [token]"
+    },
+    {
+      "name": "short engine acronym with a trailing digit stays",
+      "in": "at /Game/UE5/Textures/Arena_Night_Variant_Two",
+      "out": "at /Game/UE5/Textures/Arena_Night_Variant_Two"
     }
   ]
 }
