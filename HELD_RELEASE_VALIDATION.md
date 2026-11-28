@@ -37,7 +37,7 @@ No live service requests, pushes, tags or publication were performed.
 
 ## 0.6.1: scrub contract version 7 and log severity (November 28, 2026)
 
-- Branch `feat/scrub-v7`. `tests/fixtures/scrub-vectors.json` is version 7 (68 cases); the
+- Branch `feat/scrub-v7`. `tests/fixtures/scrub-vectors.json` is version 7 (70 cases); the
   new cases failed before the change and pass after it, and a second scrub changes nothing.
 - `ravensight::log` sends `error` for `LogLevel::error` and `critical` for `critical`.
 - `cmake` Debug and Release builds and `ctest` on macOS (Apple clang): 264 tests, zero failures.

@@ -53,7 +53,7 @@ using std::regex_constants::icase;
 
 const regex& url_query() {
     static const regex re(
-        R"(\b([a-z][a-z0-9+.-]*://)(?:[^\s/?#@'"<>]*@)?([^\s?#'"<>]*)(?:[?#][^\s'"<>]*)?)",
+        R"(\b([a-z][a-z0-9+.-]*://)(?:[^\s/?#'"<>]*@)?([^\s?#'"<>]*)(?:[?#][^\s'"<>]*)?)",
         ECMAScript | icase);
     return re;
 }
@@ -370,8 +370,8 @@ std::string scrub(const std::string& input) {
     // A home folder is the whole segment up to the next slash, quote, <, >,
     // ':' or end of line, spaces included (contract 5): a name can be Jo Ann.
     static const regex home_windows(
-        R"([A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^/\\'"<>:\r\n]+)", ECMAScript | icase);
-    static const regex home_unix(R"(/(?:Users|home)/[^/\\'"<>:\r\n]+)");
+        R"([A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^/\\'"<>:\r\n]*)", ECMAScript | icase);
+    static const regex home_unix(R"(/(?:Users|home)/[^/\\'"<>:\r\n]*)");
     static const regex ipv4(R"(\b(?:\d{1,3}\.){3}\d{1,3}\b)");
     static const regex ipv6_full(R"(\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b)", ECMAScript | icase);
     static const regex ipv6_short(

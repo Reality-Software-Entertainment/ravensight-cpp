@@ -17,6 +17,9 @@ Scrub contract version 7 and the shared log severity mapping.
   characters whose digits sit at the end, with no doubled, leading or
   trailing `_` or `-`. A `(` followed by a combining mark is not a call. So
   digit-free secrets and secrets shaped like paths are no longer sent.
+* A URL loses `user:password@` up to the last `@` before its path, and a
+  home folder with an empty name (`C:\Users\/...`) becomes `~`, as on the
+  server.
 * A Windows home folder is scrubbed after any character, as on the server
   (`1C:\Users\ann\...` becomes `1~\...`).
 * Scrubbing no longer runs a rule whose required character is absent from
@@ -27,7 +30,7 @@ Scrub contract version 7 and the shared log severity mapping.
 * `ravensight::log` and `log_sink()`: a line at `LogLevel::error` is sent
   with `rs_severity: "error"` (was `"warning"`), and a `critical` line with
   `"critical"`, matching the Godot SDK.
-* `tests/fixtures/scrub-vectors.json` is version 7 (68 cases), and each
+* `tests/fixtures/scrub-vectors.json` is version 7 (70 cases), and each
   case is scrubbed twice to check idempotence.
 
 ## [0.6.0] - 2026-11-21

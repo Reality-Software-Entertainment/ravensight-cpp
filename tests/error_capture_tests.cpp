@@ -63,7 +63,7 @@ RS_TEST(scrub_matches_every_shared_vector) {
     double version = 0;
     vectors.get_number("version", version);
     CHECK_EQ(version, 7.0);
-    REQUIRE(cases != nullptr && cases->size() >= 68);
+    REQUIRE(cases != nullptr && cases->size() >= 70);
     for (std::size_t i = 0; i < cases->size(); ++i) {
         const auto& c = cases->at(i);
         const std::string out = scrub(c.get_string("in", ""));
