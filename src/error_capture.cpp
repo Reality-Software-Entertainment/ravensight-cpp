@@ -84,26 +84,26 @@ bool in_token_class(char c) {
            c == '/' || c == '=' || c == '_' || c == '-';
 }
 
-/// One '/' piece of a path: empty, or under 32 characters and one or more
-/// parts joined by '_' or '-', each part lower case, PascalCase, or an
-/// acronym of 1 to 6 capitals or digits (so BP_Player_Controller_2026 is a word).
-bool is_path_word(const std::string& piece) {
+bool is_alnum(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+/// Text made of words (contract version 7): split on '_' or '-', every part
+/// is empty or under 32 characters and lower case, CamelCase, or an acronym
+/// of 1 to 6 capitals or digits (so BP_Player_Controller_2026 is words and
+/// random mixed case such as wJalrXUtnFEMI is not).
+bool is_words(const std::string& text) {
     static const regex lower(R"(^[a-z0-9]+$)");
     static const regex pascal(R"(^[A-Z][a-z0-9]*(?:[A-Z][a-z0-9]+)*$)");
     static const regex upper(R"(^[A-Z0-9]{1,6}$)");
-    if (piece.empty()) {
-        return true;
-    }
-    if (piece.size() >= 32) {
-        return false;
-    }
     std::size_t start = 0;
     for (;;) {
-        const std::size_t sep = piece.find_first_of("_-", start);
+        const std::size_t sep = text.find_first_of("_-", start);
         const std::string part =
-            piece.substr(start, sep == std::string::npos ? std::string::npos : sep - start);
-        if (part.empty() || !(std::regex_match(part, lower) || std::regex_match(part, pascal) ||
-                              std::regex_match(part, upper))) {
+            text.substr(start, sep == std::string::npos ? std::string::npos : sep - start);
+        if (!part.empty() &&
+            (part.size() >= 32 || !(std::regex_match(part, lower) || std::regex_match(part, pascal) ||
+                                    std::regex_match(part, upper)))) {
             return false;
         }
         if (sep == std::string::npos) {
@@ -113,9 +113,21 @@ bool is_path_word(const std::string& piece) {
     }
 }
 
-/// A run with a '/' whose every piece is a path word: a file path, kept.
-bool is_path_run(const std::string& run) {
-    if (run.find('/') == std::string::npos) {
+/// A name: no digit, no '/', made of words. Kept.
+bool is_name(const std::string& run) {
+    return !has_digit(run) && run.find('/') == std::string::npos && is_words(run);
+}
+
+/// One '/' piece of a path: empty, or under 32 characters and made of words.
+bool is_path_word(const std::string& piece) {
+    return piece.empty() || (piece.size() < 32 && is_words(piece));
+}
+
+/// A path: a run with a '/' whose every piece is a path word, AND evidence
+/// that it is a path: it starts with '/' (absolute, res://, C:/, /Game/), or
+/// it is followed by '.' and a letter or digit (a file extension). Kept.
+bool is_path_run(const std::string& run, bool extension_follows) {
+    if (run.find('/') == std::string::npos || !(run[0] == '/' || extension_follows)) {
         return false;
     }
     std::size_t start = 0;
@@ -133,9 +145,9 @@ bool is_path_run(const std::string& run) {
     }
 }
 
-/// Runs of 32 or more [A-Za-z0-9+/=_-] containing a digit become [token],
-/// unless the run is a file path (see is_path_run). So a secret with a '/'
-/// in it is still caught, and res://addons/inventory_system2/... survives.
+/// Runs of 32 or more [A-Za-z0-9+/=_-] become [token] unless the run is a
+/// name or a path (contract version 7). So a secret is caught with or
+/// without a digit or a '/', and res://addons/inventory_system2/... survives.
 std::string scrub_long_runs(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -150,7 +162,9 @@ std::string scrub_long_runs(const std::string& text) {
             ++end;
         }
         const std::string run = text.substr(i, end - i);
-        if (run.size() >= 32 && has_digit(run) && !is_path_run(run)) {
+        const bool extension_follows =
+            end + 1 < text.size() && text[end] == '.' && is_alnum(text[end + 1]);
+        if (run.size() >= 32 && !is_name(run) && !is_path_run(run, extension_follows)) {
             out += "[token]";
         } else {
             out += run;

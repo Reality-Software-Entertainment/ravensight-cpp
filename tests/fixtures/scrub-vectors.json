@@ -1,6 +1,6 @@
 {
   "about": "Shared scrub cases from docs/errors/CONTRACT.md. The server (src/services/errorScrub.js) and every SDK copy this file into their tests and must produce `out` for each `in`. Change the contract and this file together.",
-  "version": 6,
+  "version": 7,
   "cases": [
     {
       "name": "email",
@@ -131,6 +131,66 @@
       "name": "windows home with forward slashes",
       "in": "C:/Users/Jo Ann/game/x.cs",
       "out": "~/game/x.cs"
+    },
+    {
+      "name": "digit-free mixed-case secret",
+      "in": "key wJalrXUtnFEMIKMDENGbPxRfiCYEXAMPLEKEY leaked",
+      "out": "key [token] leaked"
+    },
+    {
+      "name": "digit-free base64 with plus and padding",
+      "in": "blob kTqPzRwXvBnMhJgFdSaLeYuIoQcVbNmZ+xWtRpLkHgFd== end",
+      "out": "blob [token] end"
+    },
+    {
+      "name": "digit-free secret with slashes",
+      "in": "aws wJalrXUtnFEMI/KMDENG/bPxRfiCYEXAMPLEKEYA leaked",
+      "out": "aws [token] leaked"
+    },
+    {
+      "name": "alternating case key with a dash",
+      "in": "sk-AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGh sent",
+      "out": "[token] sent"
+    },
+    {
+      "name": "lowercase run with no separator",
+      "in": "token abcdefghijklmnopqrstuvwxyzabcdefgh end",
+      "out": "token [token] end"
+    },
+    {
+      "name": "camel case name of 32 or more is a token",
+      "in": "at SomeVeryLongCamelCaseClassNameWithoutDigits.Run",
+      "out": "at [token].Run"
+    },
+    {
+      "name": "leading underscore name stays",
+      "in": "at _on_inventory_slot_gui_input_received (slot.gd:3)",
+      "out": "at _on_inventory_slot_gui_input_received (slot.gd:3)"
+    },
+    {
+      "name": "path-shaped secret without a leading slash or extension",
+      "in": "secret ab12cd/ef34gh/ij56kl/mn78op/qr90st end",
+      "out": "secret [token] end"
+    },
+    {
+      "name": "path-shaped secret before a full stop",
+      "in": "leaked ab12cd/ef34gh/ij56kl/mn78op/qr90st. Then",
+      "out": "leaked [token]. Then"
+    },
+    {
+      "name": "relative folder with no extension is a token",
+      "in": "dir addons/inventory/ui/slots/controller end",
+      "out": "dir [token] end"
+    },
+    {
+      "name": "absolute path with a digit and no extension stays",
+      "in": "load /Game/Maps/Level2/Sublevels/Arena_Night_Variant",
+      "out": "load /Game/Maps/Level2/Sublevels/Arena_Night_Variant"
+    },
+    {
+      "name": "scheme path with no extension stays",
+      "in": "open user://saves/profile_slot2/autosave_backup failed",
+      "out": "open user://saves/profile_slot2/autosave_backup failed"
     }
   ]
 }

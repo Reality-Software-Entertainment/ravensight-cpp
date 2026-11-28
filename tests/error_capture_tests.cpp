@@ -75,9 +75,21 @@ RS_TEST(scrub_catches_secrets_with_slashes) {
              std::string("blob [token] end"));
 }
 
+RS_TEST(scrub_v7_needs_words_or_path_evidence) {
+    // Contract version 7: one name part of 32 or more characters is a token,
+    // and a slashed run needs a leading '/' or an extension to stay a path.
+    CHECK_EQ(scrub("OnPointerClickHandlerImplementationForTheMenu failed"),
+             std::string("[token] failed"));
+    CHECK_EQ(scrub("cfg ab12cd/ef34gh/ij56kl/mn78op/qr90st/uv12wx"), std::string("cfg [token]"));
+    CHECK_EQ(scrub("at /Game/Maps/Level2/Sublevels/Arena_Night_Variant_Two"),
+             std::string("at /Game/Maps/Level2/Sublevels/Arena_Night_Variant_Two"));
+    CHECK_EQ(scrub("at _on_inventory_slot_gui_input_received_now (slot.cpp:3)"),
+             std::string("at _on_inventory_slot_gui_input_received_now (slot.cpp:3)"));
+}
+
 RS_TEST(scrub_leaves_code_and_paths_alone) {
     const std::string untouched[] = {
-        "OnPointerClickHandlerImplementationForTheMenu failed",
+        "OnPointerClick_HandlerImplementation_ForTheMenu failed",
         "at on_pointer_click_handler_for_the_menu (menu.cpp:4)",
         // The digit rule needs a digit in the RUN, and '/' ends a run, so a
         // long asset path with digits in it survives.
@@ -193,7 +205,12 @@ RS_TEST(trail_keeps_twenty_scrubbed_lines_in_order) {
 RS_TEST(trail_lines_and_total_are_cut) {
     Trail trail;
     for (int i = 0; i < 20; ++i) {
-        trail.add(1, "info", std::string(300, 'x'));
+        // Words, not one long run: a run of 32 or more letters is a token.
+        std::string line;
+        for (int k = 0; k < 150; ++k) {
+            line += "x ";
+        }
+        trail.add(1, "info", line);
     }
     const std::string text = trail.text();
     CHECK(text.size() <= trail_chars);

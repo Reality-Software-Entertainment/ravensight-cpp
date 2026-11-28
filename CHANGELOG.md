@@ -2,6 +2,24 @@
 
 All notable changes to this library are documented here.
 
+## [0.6.1] - 2026-11-28
+
+Scrub contract version 7 and the shared log severity mapping.
+
+### Fixed
+
+* Scrubbing: a run of 32 or more of `A-Z a-z 0-9 + / = _ -` with no digit
+  is now `[token]` unless it is a name made of plain words, so a digit-free
+  secret (mixed case, base64 with `+` or `=`) is no longer sent. A run with
+  a `/` stays only when its pieces are plain words AND it starts with `/`
+  or is followed by a file extension, so a secret shaped like a path is
+  caught. A single name part of 32 or more characters and a relative
+  folder with no extension are now `[token]` too.
+* `ravensight::log` and `log_sink()`: a line at `LogLevel::error` is sent
+  with `rs_severity: "error"` (was `"warning"`), and a `critical` line with
+  `"critical"`, matching the Godot SDK.
+* `tests/fixtures/scrub-vectors.json` is version 7.
+
 ## [0.6.0] - 2026-11-21
 
 Implements the Ravensight identify contract (version 2). Needs a Ravensight

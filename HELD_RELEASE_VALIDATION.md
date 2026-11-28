@@ -35,6 +35,14 @@ No live service requests, pushes, tags or publication were performed.
 - Tests use scripted transport. Actual storage uploads, packaged games and device integration remain
   release checks; no publishing, tagging, pushes or deployments were performed.
 
+## 0.6.1: scrub contract version 7 and log severity (November 28, 2026)
+
+- Branch `feat/scrub-v7`. `tests/fixtures/scrub-vectors.json` is version 7 (38 cases); the
+  new cases failed before the change and pass after it.
+- `ravensight::log` sends `error` for `LogLevel::error` and `critical` for `critical`.
+- `cmake` Release build and `ctest` on macOS (Apple clang): 262 tests, zero failures.
+- Not run: Windows (MSVC), Linux, a packaged game. Not tagged, pushed to GitHub or published.
+
 ## 0.6.0: identify players who sign in (November 19, 2026)
 
 - Branch `feat/identify`, built to the platform's identify contract version 2.
