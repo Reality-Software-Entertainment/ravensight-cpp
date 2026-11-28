@@ -12,14 +12,15 @@ Scrub contract version 7 and the shared log severity mapping.
   `A-Z a-z 0-9 + / = _ -` is `[token]` with or without a digit, unless it is
   a code name in a call or member place (followed by `(` or ` (`, or right
   after `.` or `::`) or a path. A path needs a leading `/` or a real
-  extension after it (a dot, 1 to 6 letters or digits, then the end or
-  another character), and every piece made of plain words under 32
+  extension after it (a dot, 1 to 6 letters or digits, then the end or a
+  character outside the run alphabet), and every piece made of plain words under 32
   characters whose digits sit at the end. So digit-free secrets and secrets
   shaped like paths are no longer sent.
 * Scrubbing no longer runs a rule whose required character is absent from
-  the text (`@` for emails, `://` for URLs and so on). The output is
-  unchanged; one long run of letters is no longer rescanned from every
-  position.
+  the text (`://` for URLs and so on), and the email rule is a linear scan
+  instead of a regex, so a long run of letters is no longer rescanned from
+  every position. The output is unchanged. The URL, token, home folder and
+  IP rules are still regexes and only run when their character is present.
 * `ravensight::log` and `log_sink()`: a line at `LogLevel::error` is sent
   with `rs_severity: "error"` (was `"warning"`), and a `critical` line with
   `"critical"`, matching the Godot SDK.

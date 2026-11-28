@@ -264,6 +264,69 @@ std::string scrub_long_runs(const std::string& text) {
 
 } // namespace
 
+namespace {
+
+bool is_email_local(char c) {
+    return is_alnum(c) || c == '.' || c == '_' || c == '%' || c == '+' || c == '-';
+}
+
+bool is_alpha(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+/// The email rule, [A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}, as a
+/// linear scan with the same leftmost, greedy matches as std::regex_replace
+/// (which rescans a long run from every position: quadratic).
+std::string replace_emails(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (!is_email_local(text[i])) {
+            out.push_back(text[i++]);
+            continue;
+        }
+        std::size_t j = i;
+        while (j < text.size() && is_email_local(text[j])) {
+            ++j;
+        }
+        std::size_t match_end = 0;
+        if (j < text.size() && text[j] == '@') {
+            const std::size_t d = j + 1;
+            std::size_t e = d;
+            while (e < text.size() && (is_alnum(text[e]) || text[e] == '.' || text[e] == '-')) {
+                ++e;
+            }
+            // The greedy domain: the last '.' with a character before it and
+            // two or more letters after it.
+            for (std::size_t k = e; k-- > d + 1;) {
+                if (text[k] != '.') {
+                    continue;
+                }
+                std::size_t n = k + 1;
+                while (n < e && is_alpha(text[n])) {
+                    ++n;
+                }
+                if (n - (k + 1) >= 2) {
+                    match_end = n;
+                    break;
+                }
+            }
+        }
+        if (match_end > 0) {
+            out += "[email]";
+            i = match_end;
+        } else {
+            // No start inside this run can match: the same '@' and domain.
+            out.append(text, i, j - i);
+            i = j;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 std::string scrub(const std::string& input) {
     if (input.empty()) {
         return input;
@@ -271,7 +334,6 @@ std::string scrub(const std::string& input) {
     static const regex bearer(R"(\bBearer\s+[A-Za-z0-9\-._~+/]+=*)", ECMAScript | icase);
     static const regex jwt(R"(\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)");
     static const regex gt_key(R"(\bgt_[A-Za-z0-9_]+)");
-    static const regex email(R"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})");
     // A home folder is the whole segment up to the next slash, quote, <, >,
     // ':' or end of line, spaces included (contract 5): a name can be Jo Ann.
     static const regex home_windows(
@@ -305,7 +367,7 @@ std::string scrub(const std::string& input) {
         out = std::regex_replace(out, gt_key, "[token]");
     }
     if (has(out, "@")) {
-        out = std::regex_replace(out, email, "[email]");
+        out = replace_emails(out);
     }
     if (has(out, ":")) {
         out = std::regex_replace(out, home_windows, "~");

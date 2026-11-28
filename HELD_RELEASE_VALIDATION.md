@@ -40,7 +40,7 @@ No live service requests, pushes, tags or publication were performed.
 - Branch `feat/scrub-v7`. `tests/fixtures/scrub-vectors.json` is version 7 (59 cases); the
   new cases failed before the change and pass after it, and a second scrub changes nothing.
 - `ravensight::log` sends `error` for `LogLevel::error` and `critical` for `critical`.
-- `cmake` Debug and Release builds and `ctest` on macOS (Apple clang): 263 tests, zero failures.
+- `cmake` Debug and Release builds and `ctest` on macOS (Apple clang): 264 tests, zero failures.
 - Not run: Windows (MSVC), Linux, a packaged game. Not tagged, pushed to GitHub or published.
 
 ## 0.6.0: identify players who sign in (November 19, 2026)
