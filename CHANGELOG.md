@@ -2,6 +2,37 @@
 
 All notable changes to this library are documented here.
 
+## [0.6.1] - 2026-11-28
+
+Scrub contract version 7 and the shared log severity mapping.
+
+### Fixed
+
+* Scrubbing (contract version 7): a run of 32 or more of
+  `A-Z a-z 0-9 + / = _ -` is `[token]` with or without a digit, unless it is
+  a code name in a call or member place (followed by `(` or ` (`, or right
+  after `.` or `::`) or a path. A path needs a leading `/` or a real
+  extension after it (a dot, 1 to 6 letters or digits, then the end or a
+  character outside the run alphabet), and every piece made of plain words under 32
+  characters whose digits sit at the end, with no doubled, leading or
+  trailing `_` or `-`. A `(` followed by a combining mark is not a call. So
+  digit-free secrets and secrets shaped like paths are no longer sent.
+* A URL loses `user:password@` up to the last `@` before its path, and a
+  home folder with an empty name (`C:\Users\/...`) becomes `~`, as on the
+  server.
+* A Windows home folder is scrubbed after any character, as on the server
+  (`1C:\Users\ann\...` becomes `1~\...`).
+* Scrubbing no longer runs a rule whose required character is absent from
+  the text (`://` for URLs and so on), and the email rule is a linear scan
+  instead of a regex, so a long run of letters is no longer rescanned from
+  every position. The output is unchanged. The URL, token, home folder and
+  IP rules are still regexes and only run when their character is present.
+* `ravensight::log` and `log_sink()`: a line at `LogLevel::error` is sent
+  with `rs_severity: "error"` (was `"warning"`), and a `critical` line with
+  `"critical"`, matching the Godot SDK.
+* `tests/fixtures/scrub-vectors.json` is version 7 (70 cases), and each
+  case is scrubbed twice to check idempotence.
+
 ## [0.6.0] - 2026-11-21
 
 Implements the Ravensight identify contract (version 2). Needs a Ravensight

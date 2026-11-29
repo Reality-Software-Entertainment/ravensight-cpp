@@ -41,8 +41,9 @@ std::string cut_chars(const std::string& text, std::size_t max_chars);
 /// fragment and user:password@; Bearer tokens, JWT-shaped strings and gt_
 /// keys become [token]; emails [email]; home directories ~; IPv4 and IPv6
 /// (with a digit) [ip]; a run of 32 or more characters from [A-Za-z0-9+/=_-]
-/// containing a digit [token], unless every '/' piece of the run is a path
-/// word (so file paths in a stack survive). Idempotent.
+/// [token], unless it is a code name in a call or member place or a path
+/// with a leading '/' or a real extension, made of words (contract version
+/// 7, docs/errors/scrub-vectors.json). Idempotent.
 std::string scrub(const std::string& text);
 
 /// The contract's bounded scrub for one field: cut to 4 times limit

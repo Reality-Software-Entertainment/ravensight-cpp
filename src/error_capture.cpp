@@ -53,7 +53,7 @@ using std::regex_constants::icase;
 
 const regex& url_query() {
     static const regex re(
-        R"(\b([a-z][a-z0-9+.-]*://)(?:[^\s/?#@'"<>]*@)?([^\s?#'"<>]*)(?:[?#][^\s'"<>]*)?)",
+        R"(\b([a-z][a-z0-9+.-]*://)(?:[^\s/?#'"<>]*@)?([^\s?#'"<>]*)(?:[?#][^\s'"<>]*)?)",
         ECMAScript | icase);
     return re;
 }
@@ -84,58 +84,194 @@ bool in_token_class(char c) {
            c == '/' || c == '=' || c == '_' || c == '-';
 }
 
-/// One '/' piece of a path: empty, or under 32 characters and one or more
-/// parts joined by '_' or '-', each part lower case, PascalCase, or an
-/// acronym of 1 to 6 capitals or digits (so BP_Player_Controller_2026 is a word).
-bool is_path_word(const std::string& piece) {
-    static const regex lower(R"(^[a-z0-9]+$)");
-    static const regex pascal(R"(^[A-Z][a-z0-9]*(?:[A-Z][a-z0-9]+)*$)");
-    static const regex upper(R"(^[A-Z0-9]{1,6}$)");
-    if (piece.empty()) {
+bool is_alnum(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+bool is_upper(char c) {
+    return c >= 'A' && c <= 'Z';
+}
+
+bool is_lower_digit(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+// Contract version 7, ported from the server's rule 6 (src/services/
+// errorScrub.js). A word part is under 32 characters and lower case
+// (inventory), CamelCase (InventorySlot2) or an acronym of 1 to 6 capitals
+// or digits (UI, UE5). Its digits are one run of at most 4 at its end (so
+// abc123def456 is not a word), and an all caps part with both a capital and
+// a digit is at most 3 characters (UE5 and X86 are words, AB12 is not).
+// Hand written, not std::regex: linear, and no recursion per character.
+bool is_word_part(const std::string& p) {
+    if (p.empty() || p.size() >= 32) {
+        return false;
+    }
+    // ^[^0-9]*[0-9]{0,4}$
+    std::size_t digits = 0;
+    while (digits < p.size() && p[p.size() - 1 - digits] >= '0' && p[p.size() - 1 - digits] <= '9') {
+        ++digits;
+    }
+    if (digits > 4 || has_digit(p.substr(0, p.size() - digits))) {
+        return false;
+    }
+    // ^[A-Z0-9]{1,6}$: with a capital and a digit, at most 3 characters,
+    // whichever other shape it also matches.
+    if (p.size() <= 6) {
+        bool caps = true;
+        bool has_upper = false;
+        for (char c : p) {
+            if (is_upper(c)) {
+                has_upper = true;
+            } else if (!(c >= '0' && c <= '9')) {
+                caps = false;
+                break;
+            }
+        }
+        if (caps) {
+            return !(has_upper && digits > 0 && p.size() > 3);
+        }
+    }
+    // ^[a-z0-9]+$
+    bool lower = true;
+    for (char c : p) {
+        if (!is_lower_digit(c)) {
+            lower = false;
+            break;
+        }
+    }
+    if (lower) {
         return true;
     }
-    if (piece.size() >= 32) {
+    // ^[A-Z][a-z0-9]*(?:[A-Z][a-z0-9]+)*$
+    if (!is_upper(p[0])) {
         return false;
     }
-    std::size_t start = 0;
-    for (;;) {
-        const std::size_t sep = piece.find_first_of("_-", start);
-        const std::string part =
-            piece.substr(start, sep == std::string::npos ? std::string::npos : sep - start);
-        if (part.empty() || !(std::regex_match(part, lower) || std::regex_match(part, pascal) ||
-                              std::regex_match(part, upper))) {
+    std::size_t i = 1;
+    while (i < p.size() && is_lower_digit(p[i])) {
+        ++i;
+    }
+    while (i < p.size()) {
+        if (!is_upper(p[i])) {
             return false;
         }
-        if (sep == std::string::npos) {
-            return true;
+        const std::size_t hump = ++i;
+        while (i < p.size() && is_lower_digit(p[i])) {
+            ++i;
         }
-        start = sep + 1;
+        if (i == hump) {
+            return false;
+        }
     }
+    return true;
 }
 
-/// A run with a '/' whose every piece is a path word: a file path, kept.
-bool is_path_run(const std::string& run) {
-    if (run.find('/') == std::string::npos) {
+/// Made of words: split on '_' or '-', every part empty or a word part. A
+/// path piece (`allow_empty` false) has no empty part: no doubled, leading
+/// or trailing separator, as in version 6.
+bool is_words(const std::string& text, std::size_t begin, std::size_t end, bool allow_empty = true) {
+    std::size_t start = begin;
+    for (std::size_t i = begin; i <= end; ++i) {
+        if (i < end && text[i] != '_' && text[i] != '-') {
+            continue;
+        }
+        if (i == start) {
+            if (!allow_empty) {
+                return false;
+            }
+        } else if (!is_word_part(text.substr(start, i - start))) {
+            return false;
+        }
+        start = i + 1;
+    }
+    return true;
+}
+
+/// A combining mark (U+0300-036F, U+1AB0-1AFF, U+1DC0-1DFF, U+20D0-20FF,
+/// U+FE20-FE2F) decoded from the UTF-8 at `at`. All are 2 or 3 bytes.
+bool is_combining_mark_at(const std::string& text, std::size_t at) {
+    if (at >= text.size()) {
         return false;
     }
-    std::size_t start = 0;
-    for (;;) {
-        const std::size_t slash = run.find('/', start);
-        const std::string piece =
-            run.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
-        if (!is_path_word(piece)) {
-            return false;
-        }
-        if (slash == std::string::npos) {
-            return true;
-        }
-        start = slash + 1;
+    const auto b = [&](std::size_t k) { return static_cast<unsigned char>(text[k]); };
+    unsigned cp = 0;
+    if ((b(at) & 0xE0) == 0xC0 && at + 1 < text.size() && (b(at + 1) & 0xC0) == 0x80) {
+        cp = ((b(at) & 0x1Fu) << 6) | (b(at + 1) & 0x3Fu);
+    } else if ((b(at) & 0xF0) == 0xE0 && at + 2 < text.size() && (b(at + 1) & 0xC0) == 0x80 &&
+               (b(at + 2) & 0xC0) == 0x80) {
+        cp = ((b(at) & 0x0Fu) << 12) | ((b(at + 1) & 0x3Fu) << 6) | (b(at + 2) & 0x3Fu);
+    } else {
+        return false;
     }
+    return (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF) ||
+           (cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x20D0 && cp <= 0x20FF) ||
+           (cp >= 0xFE20 && cp <= 0xFE2F);
 }
 
-/// Runs of 32 or more [A-Za-z0-9+/=_-] containing a digit become [token],
-/// unless the run is a file path (see is_path_run). So a secret with a '/'
-/// in it is still caught, and res://addons/inventory_system2/... survives.
+/// A '(' at `at` that opens a call: a combining mark right after it fails
+/// closed, so it is not a call.
+bool is_call_at(const std::string& text, std::size_t at) {
+    return at < text.size() && text[at] == '(' && !is_combining_mark_at(text, at + 1);
+}
+
+/// A name: no digit, no '/', made of words, where code names sit: followed
+/// by '(' or ' (' (a call or a stack frame), or right after '.' or '::'.
+bool is_name(const std::string& text, std::size_t begin, std::size_t end) {
+    for (std::size_t i = begin; i < end; ++i) {
+        if ((text[i] >= '0' && text[i] <= '9') || text[i] == '/') {
+            return false;
+        }
+    }
+    if (!is_words(text, begin, end)) {
+        return false;
+    }
+    const bool call =
+        is_call_at(text, end) || (end < text.size() && text[end] == ' ' && is_call_at(text, end + 1));
+    const bool member = (begin >= 1 && text[begin - 1] == '.') ||
+                        (begin >= 2 && text[begin - 2] == ':' && text[begin - 1] == ':');
+    return call || member;
+}
+
+/// A path: a '/', every '/' piece empty or under 32 characters and made of
+/// words, and evidence: it starts with '/', or a real extension follows it
+/// ('.', 1 to 6 letters or digits, then the end or a character outside the
+/// run alphabet, so .a1b2c3d4e5 and .gd_<secret> are not extensions).
+bool is_path(const std::string& text, std::size_t begin, std::size_t end) {
+    bool slash = false;
+    for (std::size_t i = begin; i < end; ++i) {
+        slash = slash || text[i] == '/';
+    }
+    if (!slash) {
+        return false;
+    }
+    bool extension = false;
+    if (end < text.size() && text[end] == '.') {
+        std::size_t m = 0;
+        while (end + 1 + m < text.size() && is_alnum(text[end + 1 + m])) {
+            ++m;
+        }
+        const std::size_t after = end + 1 + m;
+        extension = m >= 1 && m <= 6 && (after >= text.size() || !in_token_class(text[after]));
+    }
+    if (text[begin] != '/' && !extension) {
+        return false;
+    }
+    std::size_t start = begin;
+    for (std::size_t i = begin; i <= end; ++i) {
+        if (i < end && text[i] != '/') {
+            continue;
+        }
+        if (i > start && (i - start >= 32 || !is_words(text, start, i, false))) {
+            return false;
+        }
+        start = i + 1;
+    }
+    return true;
+}
+
+/// 6. Runs of 32 or more [A-Za-z0-9+/=_-] become [token] unless the run is
+/// a name or a path. So a secret is caught with or without a digit or a
+/// '/', and res://addons/inventory_system2/... survives.
 std::string scrub_long_runs(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -149,13 +285,75 @@ std::string scrub_long_runs(const std::string& text) {
         while (end < text.size() && in_token_class(text[end])) {
             ++end;
         }
-        const std::string run = text.substr(i, end - i);
-        if (run.size() >= 32 && has_digit(run) && !is_path_run(run)) {
+        if (end - i >= 32 && !is_name(text, i, end) && !is_path(text, i, end)) {
             out += "[token]";
         } else {
-            out += run;
+            out.append(text, i, end - i);
         }
         i = end;
+    }
+    return out;
+}
+
+} // namespace
+
+namespace {
+
+bool is_email_local(char c) {
+    return is_alnum(c) || c == '.' || c == '_' || c == '%' || c == '+' || c == '-';
+}
+
+bool is_alpha(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+/// The email rule, [A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}, as a
+/// linear scan with the same leftmost, greedy matches as std::regex_replace
+/// (which rescans a long run from every position: quadratic).
+std::string replace_emails(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (!is_email_local(text[i])) {
+            out.push_back(text[i++]);
+            continue;
+        }
+        std::size_t j = i;
+        while (j < text.size() && is_email_local(text[j])) {
+            ++j;
+        }
+        std::size_t match_end = 0;
+        if (j < text.size() && text[j] == '@') {
+            const std::size_t d = j + 1;
+            std::size_t e = d;
+            while (e < text.size() && (is_alnum(text[e]) || text[e] == '.' || text[e] == '-')) {
+                ++e;
+            }
+            // The greedy domain: the last '.' with a character before it and
+            // two or more letters after it.
+            for (std::size_t k = e; k-- > d + 1;) {
+                if (text[k] != '.') {
+                    continue;
+                }
+                std::size_t n = k + 1;
+                while (n < e && is_alpha(text[n])) {
+                    ++n;
+                }
+                if (n - (k + 1) >= 2) {
+                    match_end = n;
+                    break;
+                }
+            }
+        }
+        if (match_end > 0) {
+            out += "[email]";
+            i = match_end;
+        } else {
+            // No start inside this run can match: the same '@' and domain.
+            out.append(text, i, j - i);
+            i = j;
+        }
     }
     return out;
 }
@@ -169,31 +367,57 @@ std::string scrub(const std::string& input) {
     static const regex bearer(R"(\bBearer\s+[A-Za-z0-9\-._~+/]+=*)", ECMAScript | icase);
     static const regex jwt(R"(\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)");
     static const regex gt_key(R"(\bgt_[A-Za-z0-9_]+)");
-    static const regex email(R"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})");
     // A home folder is the whole segment up to the next slash, quote, <, >,
     // ':' or end of line, spaces included (contract 5): a name can be Jo Ann.
     static const regex home_windows(
-        R"(\b[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^/\\'"<>:\r\n]+)", ECMAScript | icase);
-    static const regex home_unix(R"(/(?:Users|home)/[^/\\'"<>:\r\n]+)");
+        R"([A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^/\\'"<>:\r\n]*)", ECMAScript | icase);
+    static const regex home_unix(R"(/(?:Users|home)/[^/\\'"<>:\r\n]*)");
     static const regex ipv4(R"(\b(?:\d{1,3}\.){3}\d{1,3}\b)");
     static const regex ipv6_full(R"(\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b)", ECMAScript | icase);
     static const regex ipv6_short(
         R"((?:\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}\b)?)",
         ECMAScript | icase);
 
-    std::string out = std::regex_replace(input, url_query(), "$1$2");
-    out = std::regex_replace(out, bearer, "[token]");
-    out = std::regex_replace(out, jwt, "[token]");
-    out = std::regex_replace(out, gt_key, "[token]");
-    out = std::regex_replace(out, email, "[email]");
-    out = std::regex_replace(out, home_windows, "~");
-    out = std::regex_replace(out, home_unix, "~");
-    out = std::regex_replace(out, ipv4, "[ip]");
-    out = std::regex_replace(out, ipv6_full, "[ip]");
-    out = replace_each(out, ipv6_short, [](const std::smatch& m) {
-        const std::string text = m.str(0);
-        return has_digit(text) ? std::string("[ip]") : text;
-    });
+    // std::regex has no lookbehind, so a rule that starts with a repeated
+    // class rescans a long run from every position (quadratic). Each rule
+    // runs only when the text holds the character it cannot match without,
+    // which changes no output and keeps one long word-shaped run cheap.
+    const auto has = [](const std::string& text, const char* needle) {
+        return text.find(needle) != std::string::npos;
+    };
+    std::string out = has(input, "://") ? std::regex_replace(input, url_query(), "$1$2") : input;
+    std::string folded = out;
+    for (char& c : folded) {
+        c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    if (has(folded, "bearer")) {
+        out = std::regex_replace(out, bearer, "[token]");
+    }
+    if (has(out, "eyJ")) {
+        out = std::regex_replace(out, jwt, "[token]");
+    }
+    if (has(out, "gt_")) {
+        out = std::regex_replace(out, gt_key, "[token]");
+    }
+    if (has(out, "@")) {
+        out = replace_emails(out);
+    }
+    if (has(out, ":")) {
+        out = std::regex_replace(out, home_windows, "~");
+    }
+    if (has(out, "/")) {
+        out = std::regex_replace(out, home_unix, "~");
+    }
+    if (has(out, ".")) {
+        out = std::regex_replace(out, ipv4, "[ip]");
+    }
+    if (has(out, ":")) {
+        out = std::regex_replace(out, ipv6_full, "[ip]");
+        out = replace_each(out, ipv6_short, [](const std::smatch& m) {
+            const std::string text = m.str(0);
+            return has_digit(text) ? std::string("[ip]") : text;
+        });
+    }
     return scrub_long_runs(out);
 }
 

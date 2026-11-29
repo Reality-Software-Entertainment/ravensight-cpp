@@ -156,7 +156,7 @@ void wait_ready(Client& client) {
 
 } // namespace
 
-RS_TEST(log_error_becomes_one_scrubbed_warning_event) {
+RS_TEST(log_error_becomes_one_scrubbed_error_event) {
     auto fake = std::make_shared<ErrorFake>(on_no_trail);
     {
         Client client(error_config(), std::make_unique<Proxy>(fake));
@@ -169,7 +169,9 @@ RS_TEST(log_error_becomes_one_scrubbed_warning_event) {
     }
     const auto errors = fake->errors();
     REQUIRE(errors.size() == std::size_t(1));
-    CHECK_EQ(errors[0].get_string("rs_severity", ""), std::string("warning"));
+    // Contract version 7 (Godot's mapping): a log line at error level is an
+    // error, not a warning.
+    CHECK_EQ(errors[0].get_string("rs_severity", ""), std::string("error"));
     CHECK_EQ(errors[0].get_string("rs_source", ""), std::string("log"));
     CHECK_EQ(errors[0].get_string("rs_message", ""),
              std::string("save failed for [email] at ~/save1.dat"));
@@ -191,6 +193,7 @@ RS_TEST(trail_is_attached_only_when_the_game_turns_it_on) {
     }
     const auto errors = fake->errors();
     REQUIRE(errors.size() == std::size_t(1));
+    CHECK_EQ(errors[0].get_string("rs_severity", ""), std::string("critical"));
     const std::string trail = errors[0].get_string("rs_trail", "");
     CHECK(trail.find(" event boss_entered") != std::string::npos);
     CHECK(trail.find(" info boss phase 2 from [ip]") != std::string::npos);

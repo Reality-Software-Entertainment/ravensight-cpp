@@ -8,6 +8,8 @@
 #include <csignal>
 #include <cstdio>
 #include <exception>
+#include <random>
+#include <regex>
 #include <thread>
 #include <stdexcept>
 #include <string>
@@ -58,12 +60,19 @@ RS_TEST(scrub_matches_every_shared_vector) {
     REQUIRE(read_text_file(std::string(RAVENSIGHT_TEST_FIXTURES) + "/scrub-vectors.json", text));
     const ravensight::json::Value vectors = ravensight::json::Value::parse(text);
     const ravensight::json::Value* cases = vectors.find("cases");
-    REQUIRE(cases != nullptr && cases->size() > 0);
+    double version = 0;
+    vectors.get_number("version", version);
+    CHECK_EQ(version, 7.0);
+    REQUIRE(cases != nullptr && cases->size() >= 70);
     for (std::size_t i = 0; i < cases->size(); ++i) {
         const auto& c = cases->at(i);
         const std::string out = scrub(c.get_string("in", ""));
         if (!CHECK_EQ(out, c.get_string("out", ""))) {
             std::printf("    case: %s\n", c.get_string("name", "").c_str());
+        }
+        // Idempotent: text the SDK scrubbed scrubs the same on the server.
+        if (!CHECK_EQ(scrub(out), out)) {
+            std::printf("    not idempotent: %s\n", c.get_string("name", "").c_str());
         }
     }
 }
@@ -75,9 +84,32 @@ RS_TEST(scrub_catches_secrets_with_slashes) {
              std::string("blob [token] end"));
 }
 
+RS_TEST(scrub_v7_needs_words_or_path_evidence) {
+    // Contract version 7: a digit-free name stays only in a call or member
+    // place, and a slashed run needs path evidence to stay a path.
+    // A word-shaped name outside a call or member place is a token.
+    CHECK_EQ(scrub("OnPointerClickHandlerImplementationForTheMenu failed"),
+             std::string("[token] failed"));
+    // Every part is under 32 characters, CamelCase too, even in a member place.
+    CHECK_EQ(scrub("at Menu.OnPointerClickHandlerImplementationForTheMenu"),
+             std::string("at Menu.[token]"));
+    CHECK_EQ(scrub("at menu.on_pointer_click_handler_for_the_main_menu_screen"),
+             std::string("at menu.on_pointer_click_handler_for_the_main_menu_screen"));
+    // A real extension is 1 to 6 letters or digits; all caps with a digit is
+    // at most 3 characters.
+    CHECK_EQ(scrub("at src/levels/world/chapter/boss_fight/arena_spawner.cppsource now"),
+             std::string("at [token].cppsource now"));
+    CHECK_EQ(scrub("at /Game/UE5/X86/Arena_Night_Variant_Two/AB12"), std::string("at [token]"));
+    CHECK_EQ(scrub("cfg ab12cd/ef34gh/ij56kl/mn78op/qr90st/uv12wx"), std::string("cfg [token]"));
+    CHECK_EQ(scrub("at /Game/Maps/Level2/Sublevels/Arena_Night_Variant_Two"),
+             std::string("at /Game/Maps/Level2/Sublevels/Arena_Night_Variant_Two"));
+    CHECK_EQ(scrub("at _on_inventory_slot_gui_input_received_now (slot.cpp:3)"),
+             std::string("at _on_inventory_slot_gui_input_received_now (slot.cpp:3)"));
+}
+
 RS_TEST(scrub_leaves_code_and_paths_alone) {
     const std::string untouched[] = {
-        "OnPointerClickHandlerImplementationForTheMenu failed",
+        "OnPointerClick_HandlerImplementation_ForTheMenu() failed",
         "at on_pointer_click_handler_for_the_menu (menu.cpp:4)",
         // The digit rule needs a digit in the RUN, and '/' ends a run, so a
         // long asset path with digits in it survives.
@@ -91,6 +123,47 @@ RS_TEST(scrub_leaves_code_and_paths_alone) {
         CHECK_EQ(scrub(text), text);
     }
     CHECK_EQ(scrub(""), std::string(""));
+}
+
+RS_TEST(scrub_field_is_fast_on_one_huge_word_shaped_run) {
+    // The long-run checks on one run the size of the 4x cut stay linear.
+    for (const std::string unit : {"Ab", "Abc1", "a", "Ab_", "ab1/", "/Ab", "a1b2", "@"}) {
+        std::string huge;
+        if (unit == "@") {
+            huge = std::string(7990, 'a') + " @"; // a long run, then an '@'
+        }
+        while (huge.size() < 200000) {
+            huge += unit;
+        }
+        const auto started = std::chrono::steady_clock::now();
+        const std::string out = scrub_field(huge + "()", error_stack_chars);
+        const double seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        CHECK(seconds < 1.0);
+        CHECK(out.size() <= error_stack_chars);
+    }
+}
+
+RS_TEST(email_scan_matches_the_regex_on_random_text) {
+    // The email rule is a hand-written linear scan; it must replace exactly
+    // what [A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,} replaces. The
+    // alphabet and length (under 32, no digits, no ':' or '/') reach no
+    // other scrub rule, so scrub() is the email rule alone here.
+    const std::regex email(R"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})");
+    const std::string alphabet = "ab.@-_%+ Z";
+    std::mt19937 rng(7);
+    for (int n = 0; n < 20000; ++n) {
+        std::string text;
+        const std::size_t len = rng() % 30;
+        for (std::size_t k = 0; k < len; ++k) {
+            text.push_back(alphabet[rng() % alphabet.size()]);
+        }
+        const std::string want = std::regex_replace(text, email, "[email]");
+        if (!CHECK_EQ(scrub(text), want)) {
+            std::printf("    input: %s\n", text.c_str());
+            break;
+        }
+    }
 }
 
 RS_TEST(scrub_is_idempotent) {
@@ -193,7 +266,12 @@ RS_TEST(trail_keeps_twenty_scrubbed_lines_in_order) {
 RS_TEST(trail_lines_and_total_are_cut) {
     Trail trail;
     for (int i = 0; i < 20; ++i) {
-        trail.add(1, "info", std::string(300, 'x'));
+        // Words, not one long run: a run of 32 or more letters is a token.
+        std::string line;
+        for (int k = 0; k < 150; ++k) {
+            line += "x ";
+        }
+        trail.add(1, "info", line);
     }
     const std::string text = trail.text();
     CHECK(text.size() <= trail_chars);

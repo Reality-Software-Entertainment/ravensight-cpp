@@ -420,11 +420,11 @@ void log(LogLevel level, std::string_view message) {
         // 2. Scrubbing and the dedupe key outside every lock.
         const std::string text(message);
         detail::PreparedCapture capture;
-        // A logged error is a warning by the contract, like a console error:
-        // the game reported it and kept running.
+        // A log line at error level is an error and a critical line is
+        // critical (contract version 7, the Godot mapping).
         const bool has_capture =
             plan.capture &&
-            detail::prepare_capture("warning", "log", "", text, "",
+            detail::prepare_capture(level == LogLevel::critical ? "critical" : "error", "log", "", text, "",
                                     static_cast<long long>(now_unix_seconds()), capture);
         std::string line =
             plan.trail ? detail::Trail::format_line(plan.ms, to_string(level), text) : std::string();

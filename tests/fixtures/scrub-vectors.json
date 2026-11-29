@@ -1,6 +1,6 @@
 {
   "about": "Shared scrub cases from docs/errors/CONTRACT.md. The server (src/services/errorScrub.js) and every SDK copy this file into their tests and must produce `out` for each `in`. Change the contract and this file together.",
-  "version": 6,
+  "version": 7,
   "cases": [
     {
       "name": "email",
@@ -131,6 +131,226 @@
       "name": "windows home with forward slashes",
       "in": "C:/Users/Jo Ann/game/x.cs",
       "out": "~/game/x.cs"
+    },
+    {
+      "name": "digit-free mixed-case secret",
+      "in": "key wJalrXUtnFEMIKMDENGbPxRfiCYEXAMPLEKEY leaked",
+      "out": "key [token] leaked"
+    },
+    {
+      "name": "digit-free base64 with plus and padding",
+      "in": "blob kTqPzRwXvBnMhJgFdSaLeYuIoQcVbNmZ+xWtRpLkHgFd== end",
+      "out": "blob [token] end"
+    },
+    {
+      "name": "digit-free secret with slashes",
+      "in": "aws wJalrXUtnFEMI/KMDENG/bPxRfiCYEXAMPLEKEYA leaked",
+      "out": "aws [token] leaked"
+    },
+    {
+      "name": "alternating case key with a dash",
+      "in": "sk-AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGh sent",
+      "out": "[token] sent"
+    },
+    {
+      "name": "lowercase run with no separator",
+      "in": "token abcdefghijklmnopqrstuvwxyzabcdefgh end",
+      "out": "token [token] end"
+    },
+    {
+      "name": "long camel case name with no call or member context is a token",
+      "in": "at SomeVeryLongCamelCaseClassNameWithoutDigits.Run",
+      "out": "at [token].Run"
+    },
+    {
+      "name": "leading underscore name stays",
+      "in": "at _on_inventory_slot_gui_input_received (slot.gd:3)",
+      "out": "at _on_inventory_slot_gui_input_received (slot.gd:3)"
+    },
+    {
+      "name": "path-shaped secret without a leading slash or extension",
+      "in": "secret ab12cd/ef34gh/ij56kl/mn78op/qr90st end",
+      "out": "secret [token] end"
+    },
+    {
+      "name": "path-shaped secret before a full stop",
+      "in": "leaked ab12cd/ef34gh/ij56kl/mn78op/qr90st. Then",
+      "out": "leaked [token]. Then"
+    },
+    {
+      "name": "relative folder with no extension is a token",
+      "in": "dir addons/inventory/ui/slots/controller end",
+      "out": "dir [token] end"
+    },
+    {
+      "name": "absolute path with a digit and no extension stays",
+      "in": "load /Game/Maps/Level2/Sublevels/Arena_Night_Variant",
+      "out": "load /Game/Maps/Level2/Sublevels/Arena_Night_Variant"
+    },
+    {
+      "name": "scheme path with no extension stays",
+      "in": "open user://saves/profile_slot2/autosave_backup failed",
+      "out": "open user://saves/profile_slot2/autosave_backup failed"
+    },
+    {
+      "name": "url path with opaque ids is a token",
+      "in": "GET https://api.example.com/v1/download/abc123def456ghi789/tok9f86d081884c7d",
+      "out": "GET https://api.example.[token]"
+    },
+    {
+      "name": "absolute path with opaque ids is a token",
+      "in": "load /v1/download/abc123def456ghi789/tok9f86d081884c7d",
+      "out": "load [token]"
+    },
+    {
+      "name": "path with one secret-looking segment is a token",
+      "in": "open /Game/Maps/k7mdeng2bpx/Level2/Arena_Night.umap",
+      "out": "open [token].umap"
+    },
+    {
+      "name": "digit-free dash secret is a token",
+      "in": "token xkcd-qwer-tyui-opas-dfgh-jklz-xcvb sent",
+      "out": "token [token] sent"
+    },
+    {
+      "name": "digit-free underscore secret is a token",
+      "in": "key correct_horse_battery_staple_lamp_river ok",
+      "out": "key [token] ok"
+    },
+    {
+      "name": "quoted digit-free secret is a token",
+      "in": "api key 'correct_horse_battery_staple_lamp_river'",
+      "out": "api key '[token]'"
+    },
+    {
+      "name": "name with no call or member context is a token",
+      "in": "signal _on_inventory_slot_gui_input_received failed",
+      "out": "signal [token] failed"
+    },
+    {
+      "name": "method after a dot stays",
+      "in": "at Player.handle_inventory_slot_gui_input_received()",
+      "out": "at Player.handle_inventory_slot_gui_input_received()"
+    },
+    {
+      "name": "cpp member after a scope stays",
+      "in": "at Inventory::on_inventory_slot_gui_input_received",
+      "out": "at Inventory::on_inventory_slot_gui_input_received"
+    },
+    {
+      "name": "request message with a long path is a token",
+      "in": "POST api.example.com/v1/leaderboards/weekly/global 500",
+      "out": "POST api.example.[token] 500"
+    },
+    {
+      "name": "path before a long run is a token, the same on a second scrub",
+      "in": "dir addons/inventory/ui/slots/controller.wJalrXUtnFEMIKMDENGbPxRfiCYEXAMPLEKEY end",
+      "out": "dir [token].[token] end"
+    },
+    {
+      "name": "path piece of 32 or more characters is a token",
+      "in": "at Assets/Scripts/SomeVeryLongCamelCaseClassNameWithoutDigits.cs:12",
+      "out": "at [token].cs:12"
+    },
+    {
+      "name": "absolute path with a blob piece is a token",
+      "in": "at /ab12cd/ef34gh/ij56kl/mn78op/qr90st",
+      "out": "at [token]"
+    },
+    {
+      "name": "path-shaped run with a long dotted suffix is a token",
+      "in": "load addons/inventory/ui/slots/controller.a1b2c3d4e5 now",
+      "out": "load [token].a1b2c3d4e5 now"
+    },
+    {
+      "name": "relative path with a short extension stays",
+      "in": "open Content/Maps/Arena/Sublevels/Level2.umap now",
+      "out": "open Content/Maps/Arena/Sublevels/Level2.umap now"
+    },
+    {
+      "name": "extension followed by run characters is not an extension",
+      "in": "at addons/inventory/ui/slots/controller.gd_wJalrXUtnFEMIKMDENGbPxRfiCYEXAMPLEKEY",
+      "out": "at [token].[token]"
+    },
+    {
+      "name": "run after a dot is not a path",
+      "in": "cfg.inventory/slots/controller/arena_night_variant end",
+      "out": "cfg.[token] end"
+    },
+    {
+      "name": "camel case name of 32 or more is a token even in a call",
+      "in": "at Menu.SomeVeryLongCamelCaseClassNameWithoutDigits()",
+      "out": "at Menu.[token]()"
+    },
+    {
+      "name": "short extension before a colon stays",
+      "in": "at res://addons/inventory/ui/slots/inventory_slot.gd:3",
+      "out": "at res://addons/inventory/ui/slots/inventory_slot.gd:3"
+    },
+    {
+      "name": "grouped uppercase blobs in a path are a token",
+      "in": "load /AB12/CD34/EF56/GH78/IJ90/KL12/MN34",
+      "out": "load [token]"
+    },
+    {
+      "name": "short engine acronym with a trailing digit stays",
+      "in": "at /Game/UE5/Textures/Arena_Night_Variant_Two",
+      "out": "at /Game/UE5/Textures/Arena_Night_Variant_Two"
+    },
+    {
+      "name": "combining mark after the paren is not a call",
+      "in": "at Inventory_Slot_Long_Handler_ForTheMenu(́x)",
+      "out": "at [token](́x)"
+    },
+    {
+      "name": "combining mark after a space and paren is not a call",
+      "in": "at Inventory_Slot_Long_Handler_ForTheMenu (⃐x)",
+      "out": "at [token] (⃐x)"
+    },
+    {
+      "name": "combining mark after the dot is not a member",
+      "in": "at .́Inventory_Slot_Long_Handler_ForTheMenu end",
+      "out": "at .́[token] end"
+    },
+    {
+      "name": "combining mark after the scope is not a member",
+      "in": "at Slot::́Inventory_Slot_Long_Handler_ForTheMenu end",
+      "out": "at Slot::́[token] end"
+    },
+    {
+      "name": "plain paren after a long name is a call",
+      "in": "at Inventory_Slot_Long_Handler_ForTheMenu(x)",
+      "out": "at Inventory_Slot_Long_Handler_ForTheMenu(x)"
+    },
+    {
+      "name": "path piece with doubled separators is a token",
+      "in": "k /x9--/y9__/z9-_/w9/v9/u9/t9/s9/r9/q9",
+      "out": "k [token]"
+    },
+    {
+      "name": "path piece with a leading underscore is a token",
+      "in": "at /__init__/game2/scripts/inventory_slot.gd:3",
+      "out": "at [token].gd:3"
+    },
+    {
+      "name": "home folder inside a long path, home rule first",
+      "in": "at /Users/jo2b9x/Projects/game/scripts/player_controller.gd:3",
+      "out": "at ~/Projects/game/scripts/player_controller.gd:3"
+    },
+    {
+      "name": "windows home after a digit",
+      "in": "x 1C:\\Users\\ann\\game\\a.gd",
+      "out": "x 1~\\game\\a.gd"
+    },
+    {
+      "name": "url userinfo up to the last at sign",
+      "in": "GET https://user:pa@ss@host.example/x",
+      "out": "GET https://host.example/x"
+    },
+    {
+      "name": "empty home folder name before a long run",
+      "in": "at C:\\Users\\/ab12cd/ef34gh/ij56kl/mn78op/qr90st(x)",
+      "out": "at ~[token](x)"
     }
   ]
 }

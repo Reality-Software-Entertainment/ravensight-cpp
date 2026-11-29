@@ -58,7 +58,7 @@ issue with anything you hit.
 include(FetchContent)
 FetchContent_Declare(ravensight
     GIT_REPOSITORY https://github.com/Reality-Software-Entertainment/ravensight-cpp.git
-    GIT_TAG v0.6.0)
+    GIT_TAG v0.6.1)
 FetchContent_MakeAvailable(ravensight)
 
 target_link_libraries(your_game PRIVATE ravensight::ravensight)
@@ -242,7 +242,7 @@ C++ has no engine for the SDK to hook, so "on by default" means this:
 | What | How it starts | What is sent |
 | --- | --- | --- |
 | An uncaught exception, or any `std::terminate` call | **Automatic.** A `Client` with `Config::error_capture` (default `true`) installs a `std::terminate` handler once it has a key and consent. | On the **next launch**: `rs_source: "crash"`, `rs_severity: "critical"`, `rs_error_type` (the exception's type, for example `std::runtime_error`) and `rs_message` (its `what()`). |
-| Your game's log | **One host line.** Route your logger to `ravensight::log(level, message)`, or hand it `ravensight::log_sink()`. | Every line feeds the trail; a line at `LogLevel::error` or `critical` is sent as `rs_source: "log"`, `rs_severity: "warning"`. |
+| Your game's log | **One host line.** Route your logger to `ravensight::log(level, message)`, or hand it `ravensight::log_sink()`. | Every line feeds the trail; a line at `LogLevel::error` is sent as `rs_source: "log"`, `rs_severity: "error"`, and a line at `critical` as `rs_severity: "critical"`. |
 | Fatal signals (`SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL`, `SIGABRT`) | **Opt in**, POSIX only: `Config::install_signal_handlers = true`. Off by default. | On the next launch: `rs_source: "crash"`, `rs_severity: "critical"`, `rs_error_type: "SIGSEGV"`. |
 | `client.track_error(...)` | Your call, as before. | As you wrote it, never blocked by the switches below. |
 
@@ -322,9 +322,11 @@ the same hold.
   (`reset_device_id`) starts the caps again.
 * **Scrubbed on the device** before queueing, with the server's rules:
   emails become `[email]`; `Bearer` tokens, JWT-shaped strings, `gt_` keys
-  and runs of 32 or more of `A-Z a-z 0-9 + / = _ -` that contain a digit
-  become `[token]` (a run that is a file path, every `/` piece a plain
-  word, is kept); IPv4 and IPv6 become `[ip]`; `/Users/<name>`,
+  and runs of 32 or more of `A-Z a-z 0-9 + / = _ -` become `[token]`,
+  with or without a digit, unless the run is a code name in a call or
+  member place (`menu.on_pointer_click_handler`, `f_name(`) or a path that
+  starts with `/` or ends in a real file extension, every piece made of
+  plain words under 32 characters (scrub contract version 7); IPv4 and IPv6 become `[ip]`; `/Users/<name>`,
   `/home/<name>`, `C:\Users\<name>` and `C:\Documents and Settings\<name>`
   become `~`, the whole name, spaces included; a URL loses its query,
   fragment and `user:password@`. Text is cut to 4 times the field's limit
