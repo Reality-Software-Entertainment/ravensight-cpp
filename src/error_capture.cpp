@@ -51,11 +51,75 @@ using std::regex;
 using std::regex_constants::ECMAScript;
 using std::regex_constants::icase;
 
-const regex& url_query() {
-    static const regex re(
-        R"(\b([a-z][a-z0-9+.-]*://)(?:[^\s/?#'"<>]*@)?([^\s?#'"<>]*)(?:[?#][^\s'"<>]*)?)",
-        ECMAScript | icase);
-    return re;
+bool is_space_byte(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+/// A byte of the word before "://" (contract version 8): an ASCII letter or
+/// digit, '_', '+', '.', '-', or any byte of a character outside ASCII.
+bool is_scheme_byte(char ch) {
+    const auto c = static_cast<unsigned char>(ch);
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
+           c == '+' || c == '.' || c == '-' || c >= 0x80;
+}
+
+/// 1. scheme://[userinfo@]host/path[?query][#fragment] keeps scheme, host
+/// and path. The scheme is the whole word before "://", from a word boundary
+/// where every character outside ASCII is a word character (contract
+/// version 8), so 1.https://, x_https:// and a scheme joined to a letter
+/// outside ASCII are URLs too. Userinfo goes up to the LAST '@' before the
+/// path; the query and fragment run to a space, quote, '<' or '>' (a '(' does
+/// not end them). Hand written and linear: one start per word.
+std::string replace_urls(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    std::size_t i = 0;
+    while (i < s.size()) {
+        if (!is_scheme_byte(s[i]) || (i > 0 && is_scheme_byte(s[i - 1]))) {
+            out.push_back(s[i++]);
+            continue;
+        }
+        std::size_t j = i;
+        while (j < s.size() && is_scheme_byte(s[j])) {
+            ++j;
+        }
+        if (s.compare(j, 3, "://") != 0) {
+            out.append(s, i, j - i); // every start inside this word stops here too
+            i = j;
+            continue;
+        }
+        j += 3;
+        out.append(s, i, j - i);
+        std::size_t k = j;
+        std::size_t last_at = std::string::npos;
+        for (; k < s.size(); ++k) {
+            const char c = s[k];
+            if (is_space_byte(c) || c == '/' || c == '?' || c == '#' || c == '\'' || c == '"' || c == '<' ||
+                c == '>') {
+                break;
+            }
+            if (c == '@') {
+                last_at = k;
+            }
+        }
+        if (last_at != std::string::npos) {
+            j = last_at + 1; // drop user:password@
+        }
+        std::size_t p = j;
+        while (p < s.size() && !is_space_byte(s[p]) && s[p] != '?' && s[p] != '#' && s[p] != '\'' &&
+               s[p] != '"' && s[p] != '<' && s[p] != '>') {
+            ++p;
+        }
+        out.append(s, j, p - j);
+        if (p < s.size() && (s[p] == '?' || s[p] == '#')) {
+            while (p < s.size() && !is_space_byte(s[p]) && s[p] != '\'' && s[p] != '"' && s[p] != '<' &&
+                   s[p] != '>') {
+                ++p;
+            }
+        }
+        i = p;
+    }
+    return out;
 }
 
 /// Replaces every match of re with what fn returns for it.
@@ -375,7 +439,7 @@ std::string scrub(const std::string& input) {
     static const regex ipv4(R"(\b(?:\d{1,3}\.){3}\d{1,3}\b)");
     static const regex ipv6_full(R"(\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b)", ECMAScript | icase);
     static const regex ipv6_short(
-        R"((?:\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}\b)?)",
+        R"((?:\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}\b)?(?::?\[ip\])?)",
         ECMAScript | icase);
 
     // std::regex has no lookbehind, so a rule that starts with a repeated
@@ -385,7 +449,7 @@ std::string scrub(const std::string& input) {
     const auto has = [](const std::string& text, const char* needle) {
         return text.find(needle) != std::string::npos;
     };
-    std::string out = has(input, "://") ? std::regex_replace(input, url_query(), "$1$2") : input;
+    std::string out = has(input, "://") ? replace_urls(input) : input;
     std::string folded = out;
     for (char& c : folded) {
         c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
@@ -415,7 +479,10 @@ std::string scrub(const std::string& input) {
         out = std::regex_replace(out, ipv6_full, "[ip]");
         out = replace_each(out, ipv6_short, [](const std::smatch& m) {
             const std::string text = m.str(0);
-            return has_digit(text) ? std::string("[ip]") : text;
+            // A short form ending in an IPv4 address the IPv4 rule already
+            // replaced (::ffff:[ip], ::[ip]) is one address (contract version 8).
+            const bool ends_in_ip = text.size() >= 4 && text.compare(text.size() - 4, 4, "[ip]") == 0;
+            return has_digit(text) || ends_in_ip ? std::string("[ip]") : text;
         });
     }
     return scrub_long_runs(out);

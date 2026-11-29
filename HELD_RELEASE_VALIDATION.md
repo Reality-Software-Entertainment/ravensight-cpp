@@ -35,6 +35,15 @@ No live service requests, pushes, tags or publication were performed.
 - Tests use scripted transport. Actual storage uploads, packaged games and device integration remain
   release checks; no publishing, tagging, pushes or deployments were performed.
 
+## 0.6.2: scrub contract version 8 (November 29, 2026)
+
+- Branch `feat/r16-scrub8`. `tests/fixtures/scrub-vectors.json` is version 8 (95 cases, 35
+  timing cases). Before the change 6 cases failed (URL after `_` and after a digit; four IPv6
+  short forms ending in an IPv4 address); all pass after it, a second scrub changes nothing, and
+  every timing case scrubs 100,000 characters inside 3 seconds.
+- `cmake` Debug and Release builds and `ctest` on macOS (Apple clang): 265 tests, zero failures.
+- Not run: Windows (MSVC), Linux, a packaged game. Not tagged, pushed to GitHub or published.
+
 ## 0.6.1: scrub contract version 7 and log severity (November 28, 2026)
 
 - Branch `feat/scrub-v7`. `tests/fixtures/scrub-vectors.json` is version 7 (70 cases); the

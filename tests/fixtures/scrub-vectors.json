@@ -1,6 +1,6 @@
 {
-  "about": "Shared scrub cases from docs/errors/CONTRACT.md. The server (src/services/errorScrub.js) and every SDK copy this file into their tests and must produce `out` for each `in`. Change the contract and this file together.",
-  "version": 7,
+  "about": "Shared scrub cases from docs/errors/CONTRACT.md. The server (src/services/errorScrub.js) and every SDK copy this file into their tests and must produce `out` for each `in`, and scrub every `timing` case within its time limit. Change the contract and this file together.",
+  "version": 8,
   "cases": [
     {
       "name": "email",
@@ -351,6 +351,348 @@
       "name": "empty home folder name before a long run",
       "in": "at C:\\Users\\/ab12cd/ef34gh/ij56kl/mn78op/qr90st(x)",
       "out": "at ~[token](x)"
+    },
+    {
+      "name": "url after a digit and a full stop",
+      "in": "see 1.https://api.example.com/v1/x?token=abc end",
+      "out": "see 1.https://api.example.com/v1/x end"
+    },
+    {
+      "name": "url after a dash",
+      "in": "see -https://api.example.com/x?token=abc end",
+      "out": "see -https://api.example.com/x end"
+    },
+    {
+      "name": "url after an underscore",
+      "in": "cfg_https://api.example.com/x?token=abc end",
+      "out": "cfg_https://api.example.com/x end"
+    },
+    {
+      "name": "url after a digit",
+      "in": "see 9https://api.example.com/x?token=abc end",
+      "out": "see 9https://api.example.com/x end"
+    },
+    {
+      "name": "url after a letter outside ASCII",
+      "in": "voir éhttps://api.example.com/x?token=abc end",
+      "out": "voir éhttps://api.example.com/x end"
+    },
+    {
+      "name": "url after letters outside ASCII with no space",
+      "in": "错误https://api.example.com/x?token=abc 结束",
+      "out": "错误https://api.example.com/x 结束"
+    },
+    {
+      "name": "url after an emoji",
+      "in": "🎮https://api.example.com/x?token=abc end",
+      "out": "🎮https://api.example.com/x end"
+    },
+    {
+      "name": "key after a letter outside ASCII",
+      "in": "égt_live_abcdef12 refused",
+      "out": "é[token] refused"
+    },
+    {
+      "name": "bearer after a letter outside ASCII",
+      "in": "éBearer abc.def",
+      "out": "é[token]"
+    },
+    {
+      "name": "jwt after a letter outside ASCII",
+      "in": "éeyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl end",
+      "out": "é[token] end"
+    },
+    {
+      "name": "ipv4 between letters outside ASCII",
+      "in": "ip é192.168.1.20é end",
+      "out": "ip é[ip]é end"
+    },
+    {
+      "name": "url query with a paren",
+      "in": "GET https://api.example.com/x?token=abc(def)ghi end",
+      "out": "GET https://api.example.com/x end"
+    },
+    {
+      "name": "url query with a paren in a stack frame",
+      "in": "at load (https://cdn.example.com/app.js?v=3(beta):10:5) end",
+      "out": "at load (https://cdn.example.com/app.js end"
+    },
+    {
+      "name": "url fragment with a paren",
+      "in": "open https://h.example/p#sec(2)x end",
+      "out": "open https://h.example/p end"
+    },
+    {
+      "name": "ipv6 loopback",
+      "in": "::1 refused",
+      "out": "[ip] refused"
+    },
+    {
+      "name": "ipv6 loopback in brackets with a port",
+      "in": "connect [::1]:3000 failed",
+      "out": "connect [[ip]]:3000 failed"
+    },
+    {
+      "name": "ipv6 link local with a zone",
+      "in": "link fe80::1ff:fe23:4567:890a%en0 down",
+      "out": "link [ip]%en0 down"
+    },
+    {
+      "name": "ipv6 link local short",
+      "in": "link fe80::1 down",
+      "out": "link [ip] down"
+    },
+    {
+      "name": "ipv6 uppercase short",
+      "in": "up FE80::ABCD:1 now",
+      "out": "up [ip] now"
+    },
+    {
+      "name": "ipv4 mapped ipv6",
+      "in": "peer ::ffff:1.2.3.4 up",
+      "out": "peer [ip] up"
+    },
+    {
+      "name": "ipv4 mapped ipv6 with a port",
+      "in": "peer ::ffff:192.168.1.20:443 up",
+      "out": "peer [ip]:443 up"
+    },
+    {
+      "name": "ipv4 mapped ipv6 in brackets",
+      "in": "peer [::ffff:10.0.0.1]:80 up",
+      "out": "peer [[ip]]:80 up"
+    },
+    {
+      "name": "ipv4 mapped ipv6 in hex",
+      "in": "peer ::ffff:c0a8:114 up",
+      "out": "peer [ip] up"
+    },
+    {
+      "name": "ipv4 compatible ipv6",
+      "in": "old ::1.2.3.4 up",
+      "out": "old [ip] up"
+    },
+    {
+      "name": "cpp scopes with no digit are not ipv6",
+      "in": "at std::vector::at failed",
+      "out": "at std::vector::at failed"
     }
-  ]
+  ],
+  "timing": {
+    "about": "Each input is prefix + repeat, repeated until it is at least `length` characters (UTF-16 code units), + suffix. Scrubbing it must finish within `max_ms` of wall time: every rule is linear in the input (contract version 8). A quadratic rule takes minutes here. The output is not checked.",
+    "length": 100000,
+    "max_ms": 3000,
+    "cases": [
+      {
+        "name": "a",
+        "prefix": "",
+        "repeat": "a",
+        "suffix": ""
+      },
+      {
+        "name": "a.",
+        "prefix": "",
+        "repeat": "a.",
+        "suffix": ""
+      },
+      {
+        "name": "a1",
+        "prefix": "",
+        "repeat": "a1",
+        "suffix": ""
+      },
+      {
+        "name": "a@",
+        "prefix": "",
+        "repeat": "a@",
+        "suffix": ""
+      },
+      {
+        "name": "x@a.1",
+        "prefix": "x@",
+        "repeat": "a.",
+        "suffix": "1"
+      },
+      {
+        "name": "é",
+        "prefix": "",
+        "repeat": "é",
+        "suffix": ""
+      },
+      {
+        "name": "🎮",
+        "prefix": "",
+        "repeat": "🎮",
+        "suffix": ""
+      },
+      {
+        "name": "a_",
+        "prefix": "",
+        "repeat": "a_",
+        "suffix": ""
+      },
+      {
+        "name": "_a",
+        "prefix": "",
+        "repeat": "_a",
+        "suffix": ""
+      },
+      {
+        "name": "a-",
+        "prefix": "",
+        "repeat": "a-",
+        "suffix": ""
+      },
+      {
+        "name": "a+",
+        "prefix": "",
+        "repeat": "a+",
+        "suffix": ""
+      },
+      {
+        "name": "=",
+        "prefix": "",
+        "repeat": "=",
+        "suffix": ""
+      },
+      {
+        "name": " ",
+        "prefix": "",
+        "repeat": " ",
+        "suffix": ""
+      },
+      {
+        "name": "f::",
+        "prefix": "",
+        "repeat": "f::",
+        "suffix": ""
+      },
+      {
+        "name": "0:",
+        "prefix": "",
+        "repeat": "0:",
+        "suffix": ""
+      },
+      {
+        "name": "::ffff:",
+        "prefix": "",
+        "repeat": "::ffff:",
+        "suffix": ""
+      },
+      {
+        "name": "1.1.",
+        "prefix": "",
+        "repeat": "1.1.",
+        "suffix": ""
+      },
+      {
+        "name": "1.https://",
+        "prefix": "",
+        "repeat": "1.https://",
+        "suffix": ""
+      },
+      {
+        "name": "http://a",
+        "prefix": "",
+        "repeat": "http://a",
+        "suffix": ""
+      },
+      {
+        "name": "https://a@",
+        "prefix": "https://",
+        "repeat": "a@",
+        "suffix": ""
+      },
+      {
+        "name": "https://h/x?a(",
+        "prefix": "https://h/x?",
+        "repeat": "a(",
+        "suffix": ""
+      },
+      {
+        "name": "a(",
+        "prefix": "",
+        "repeat": "a(",
+        "suffix": ""
+      },
+      {
+        "name": "ab1/",
+        "prefix": "",
+        "repeat": "ab1/",
+        "suffix": ""
+      },
+      {
+        "name": "/ab1",
+        "prefix": "",
+        "repeat": "/ab1",
+        "suffix": ""
+      },
+      {
+        "name": "a/b.c",
+        "prefix": "",
+        "repeat": "a/b.c",
+        "suffix": ""
+      },
+      {
+        "name": "Ab_",
+        "prefix": "",
+        "repeat": "Ab_",
+        "suffix": ""
+      },
+      {
+        "name": "/home/",
+        "prefix": "",
+        "repeat": "/home/",
+        "suffix": ""
+      },
+      {
+        "name": "/Users/a ",
+        "prefix": "",
+        "repeat": "/Users/a ",
+        "suffix": ""
+      },
+      {
+        "name": "C:\\\\Users\\\\",
+        "prefix": "",
+        "repeat": "C:\\Users\\",
+        "suffix": ""
+      },
+      {
+        "name": "C:\\\\Documents and Settings\\\\a b",
+        "prefix": "",
+        "repeat": "C:\\Documents and Settings\\a b",
+        "suffix": ""
+      },
+      {
+        "name": "/home/a:",
+        "prefix": "",
+        "repeat": "/home/a:",
+        "suffix": ""
+      },
+      {
+        "name": "Bearer a",
+        "prefix": "Bearer ",
+        "repeat": "a",
+        "suffix": ""
+      },
+      {
+        "name": "eyJ",
+        "prefix": "",
+        "repeat": "eyJ",
+        "suffix": ""
+      },
+      {
+        "name": "eyJa.",
+        "prefix": "",
+        "repeat": "eyJa.",
+        "suffix": ""
+      },
+      {
+        "name": "gt_",
+        "prefix": "",
+        "repeat": "gt_",
+        "suffix": ""
+      }
+    ]
+  }
 }
