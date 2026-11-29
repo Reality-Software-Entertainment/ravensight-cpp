@@ -63,7 +63,7 @@ RS_TEST(scrub_matches_every_shared_vector) {
     double version = 0;
     vectors.get_number("version", version);
     CHECK_EQ(version, 8.0);
-    REQUIRE(cases != nullptr && cases->size() >= 110);
+    REQUIRE(cases != nullptr && cases->size() == 132);
     for (std::size_t i = 0; i < cases->size(); ++i) {
         const auto& c = cases->at(i);
         const std::string out = scrub(c.get_string("in", ""));
@@ -106,7 +106,7 @@ RS_TEST(scrub_runs_every_shared_timing_case_in_bounded_time) {
     double max_ms = 0;
     timing->get_number("length", length);
     timing->get_number("max_ms", max_ms);
-    REQUIRE(cases != nullptr && cases->size() >= 45 && length > 0 && max_ms > 0);
+    REQUIRE(cases != nullptr && cases->size() == 51 && length > 0 && max_ms > 0);
     for (std::size_t i = 0; i < cases->size(); ++i) {
         const auto& c = cases->at(i);
         const std::string unit = c.get_string("repeat", "");
@@ -145,6 +145,18 @@ RS_TEST(scrub_runs_every_shared_timing_case_in_bounded_time) {
         CHECK(ms < max_ms);
         CHECK(out.size() < input.size());
     }
+}
+
+RS_TEST(scrub_hand_scans_match_the_reference_at_the_edges) {
+    // Contract version 8: every rule is a linear scan; these are the edges
+    // the regular expressions they replaced had.
+    CHECK_EQ(scrub("dir C:\\Users\\"), std::string("dir ~"));
+    CHECK_EQ(scrub("C:/Users/"), std::string("~"));
+    CHECK_EQ(scrub("ip dead:beef:cafe:face:dead:beef:cafe:face end"), std::string("ip [ip] end"));
+    CHECK_EQ(scrub("call Face::Add failed"), std::string("call Face::Add failed"));
+    CHECK_EQ(scrub("x1.2.3.4 1.2.3.4x 1.2.3.4"), std::string("x1.2.3.4 1.2.3.4x [ip]"));
+    CHECK_EQ(scrub("key gt_ gt_a xgt_b"), std::string("key gt_ [token] xgt_b"));
+    CHECK_EQ(scrub("at /home/bob smith:3 /Home/x"), std::string("at ~:3 /Home/x"));
 }
 
 RS_TEST(scrub_catches_secrets_with_slashes) {
@@ -216,10 +228,16 @@ RS_TEST(scrub_field_is_fast_on_one_huge_word_shaped_run) {
 
 RS_TEST(email_scan_matches_the_regex_on_random_text) {
     // The email rule is a hand-written linear scan; it must replace exactly
-    // what [A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,} replaces. The
-    // alphabet and length (under 32, no digits, no ':' or '/') reach no
-    // other scrub rule, so scrub() is the email rule alone here.
-    const std::regex email(R"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})");
+    // what the server's (?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+
+    // \.[A-Za-z]{2,} replaces. std::regex has no lookbehind, so the reference
+    // here captures the character before instead (it is never part of an
+    // address, so the matches are the same). The alphabet and length (under
+    // 32, no digits, no ':' or '/') reach no other scrub rule except the
+    // glued email pass (contract version 8), which fires only where an
+    // [email] is followed by a local part character: those texts are skipped.
+    const std::regex email(R"((^|[^A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})");
+    const std::regex glued(R"(\[email\][A-Za-z0-9._%+-])");
+    int compared = 0;
     const std::string alphabet = "ab.@-_%+ Z";
     std::mt19937 rng(7);
     for (int n = 0; n < 20000; ++n) {
@@ -228,12 +246,21 @@ RS_TEST(email_scan_matches_the_regex_on_random_text) {
         for (std::size_t k = 0; k < len; ++k) {
             text.push_back(alphabet[rng() % alphabet.size()]);
         }
-        const std::string want = std::regex_replace(text, email, "[email]");
+        const std::string want = std::regex_replace(text, email, "$1[email]");
+        if (std::regex_search(want, glued)) {
+            continue;
+        }
+        ++compared;
         if (!CHECK_EQ(scrub(text), want)) {
             std::printf("    input: %s\n", text.c_str());
             break;
         }
     }
+    CHECK(compared > 15000);
+    // Version 7 starts no address right after a match; the glued pass then
+    // takes one that follows an [email] directly.
+    CHECK_EQ(scrub("a@b.com_c@d.com@secret-host.org x"), std::string("[email]_c@[email] x"));
+    CHECK_EQ(scrub("a@b.com+c@d.com end"), std::string("[email][email] end"));
 }
 
 RS_TEST(scrub_is_idempotent) {
