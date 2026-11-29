@@ -58,7 +58,7 @@ issue with anything you hit.
 include(FetchContent)
 FetchContent_Declare(ravensight
     GIT_REPOSITORY https://github.com/Reality-Software-Entertainment/ravensight-cpp.git
-    GIT_TAG v0.6.1)
+    GIT_TAG v0.7.0)
 FetchContent_MakeAvailable(ravensight)
 
 target_link_libraries(your_game PRIVATE ravensight::ravensight)
@@ -129,6 +129,10 @@ Everything game code needs is on `ravensight::Client`:
 | `client.set_error_capture(bool)` | Turns automatic error capture on or off for this run. Not saved. See [Error capture](#error-capture). |
 | `client.is_error_capture_active()` | True while this client holds automatic error capture. |
 | `client.sample_frame(dt_seconds)` | Call once per frame. With `Config::performance` it samples the frame rate once a second. |
+| `client.sample_positions(getter)` | Samples where the player is when the studio turns it on. See [Sampled positions](#sampled-positions). |
+| `client.stop_sampling_positions()` | Stops sampling positions. |
+| `client.tick(dt_seconds)` | Call once per frame from your game's thread. Runs the position getter when the interval has passed. |
+| `client.set_backgrounded(bool)` | Tells the client the game is in the background: no position samples meanwhile. |
 | `client.flush()` | Asks the worker to flush now. Non blocking. |
 | `client.flush_and_wait(timeout)` | Flushes and waits for the queue to drain. Blocking. |
 | `client.submit_feedback(message, category, rating, callback)` | Posts player feedback. The callback gets a `FeedbackResult`. |
@@ -370,6 +374,49 @@ client.shutdown(); // sends the one health event, then game_exited
 ```
 
 The session request also carries `"sdk": "cpp/<version>"`.
+
+## Sampled positions
+
+Level heatmaps can show where players spend their time. Sampling is off by
+default: the studio turns it on in the game's settings, and the client reads
+the interval (every 2, 5, 10, 30 or 60 seconds) from the server. Until then
+nothing is sampled and your getter is never called.
+
+Give the client a getter and call `tick(dt)` from your game loop. The client
+has no timer of its own for this, so the getter always runs inside `tick()`,
+on your game's thread, never on the worker. Return the player's position in
+your own units and the level's name, or `std::nullopt` in a menu or a cutscene.
+
+```cpp
+client.sample_positions([&]() -> std::optional<ravensight::Position> {
+    if (!world.in_level()) return std::nullopt;
+    return ravensight::Position{player.x, player.y, world.level_name()};
+});
+
+while (running) {
+    const double dt = update_and_render();
+    client.tick(dt);
+}
+
+// When the game is minimised or sent to the background:
+client.set_backgrounded(true);
+```
+
+* Each sample is one `rs_position` event with `rs_kind: "position"`,
+  `rs_x`, `rs_y` and `level`, sent through `track()`, so consent, the
+  queue and batching apply.
+* Each sample is one event on the event meter. At every 5 seconds an hour of
+  play is 720 events. Turning the setting off stops the samples, and the
+  charge, for builds already shipped.
+* At most one sample per interval (a long frame does not catch up) and at
+  most 3,600 a session. Nothing is sampled without a key, before the
+  player's consent, while the client is not collecting, or while
+  `set_backgrounded(true)` holds.
+* A getter that throws, or returns a position without finite `x` and `y`
+  and a level name, sends nothing and logs one warning for the run.
+* `stop_sampling_positions()` stops it; `shutdown()` stops it for good.
+  `position_sample_interval()` and `is_sampling_positions()` say what the
+  server gave and whether sampling is on.
 
 ## Configuration
 
@@ -616,6 +663,9 @@ accepts them: use these helpers only with a server release that has them.
   are safe to call from your game loop. `set_tracking_enabled` and
   `reset_device_id` also write a small file on the calling thread.
 * `flush_and_wait` and `shutdown` block the calling thread.
+* The position getter given to `sample_positions` runs only inside
+  `tick()`, on the thread that calls it (your game's thread), without the
+  client's lock held, so it may read game state and call the client.
 * Callbacks (`submit_feedback`, `fetch_suggestions`, `log`, `on_status`)
   run on the worker thread, except a local refusal, which calls back at
   once on the calling thread. Do your own marshalling if you need them on

@@ -35,6 +35,18 @@ No live service requests, pushes, tags or publication were performed.
 - Tests use scripted transport. Actual storage uploads, packaged games and device integration remain
   release checks; no publishing, tagging, pushes or deployments were performed.
 
+## 0.7.0: sampled positions (November 29, 2026)
+
+- Branch `feat/r16-heat`, built to the Level heatmaps phase 3 contract (the JavaScript SDK
+  0.13.0 is the reference, except that an interval of 1 second is off, as the server never
+  answers it).
+- `tests/position_tests.cpp` covers off by default, the session and settings answers, a
+  changed answer restarting the wait, 0 and 1 being off, the 3,600 cap and its reset on a
+  new session, consent, no key, a client not collecting, backgrounded, an empty getter,
+  `std::nullopt`, a throwing getter, a bad position warning once, shutdown, the exact event,
+  and the getter running on the thread that calls `tick()`.
+- Not run: Windows (MSVC), Linux, a packaged game. Not tagged, pushed to GitHub or published.
+
 ## 0.6.1: scrub contract version 7 and log severity (November 28, 2026)
 
 - Branch `feat/scrub-v7`. `tests/fixtures/scrub-vectors.json` is version 7 (70 cases); the

@@ -398,6 +398,25 @@ bool set_tracking_enabled(const Config& config, bool enabled);
 /// environment, then the command line). Returns true when a token was taken.
 bool apply_playtest_args(Config& config, int argc, const char* const* argv);
 
+/// The sampling intervals, in seconds, a game's settings may give for
+/// sampled positions. Anything else (absent, 0, 1, ...) is off.
+inline constexpr std::array<int, 5> position_sample_seconds{{2, 5, 10, 30, 60}};
+
+/// The most position samples one session sends.
+inline constexpr int max_position_samples = 3600;
+
+/// Where the player is, for Level heatmaps: x and y in the game's own units
+/// (finite numbers) and the level's name (not empty).
+struct Position {
+    double x = 0.0;
+    double y = 0.0;
+    std::string level;
+};
+
+/// Returns the player's position, or std::nullopt when there is nothing to
+/// sample (a menu, a cutscene). Called on the game's thread, from tick().
+using PositionGetter = std::function<std::optional<Position>()>;
+
 class Client {
 public:
     /// Starts the worker thread using the built in libcurl transport. With
@@ -521,6 +540,46 @@ public:
     void submit_report(ReportHandle report, ReportCallback callback);
     void report_status(ReportHandle report, ReportCallback callback);
     void cancel_report(ReportHandle report, ReportCallback callback);
+
+    // --- Sampled positions (Level heatmaps) --------------------------------
+    //
+    // Off by default. The studio turns it on in the game's settings; the
+    // settings and session answers then give positionSampling.intervalSeconds
+    // (2, 5, 10, 30 or 60; anything else is off). The client has no timer
+    // of its own for this: the game calls tick() from its own loop, and the
+    // getter runs inside tick(), on the game's thread, never on the worker.
+
+    /// Sets (or replaces) the getter. Every interval the server gives,
+    /// tick() calls it and sends one `rs_position` event with data
+    /// { rs_kind: "position", rs_x, rs_y, level } through track(), so
+    /// consent, the queue, the event id and batching apply. At most
+    /// max_position_samples a session, none while the client is not
+    /// collecting or set_backgrounded(true) holds. A getter that throws or
+    /// returns a bad position sends nothing and logs one warning for the
+    /// run. Returns false for an empty getter, on an inert client with no
+    /// key, and after shutdown().
+    bool sample_positions(PositionGetter getter);
+
+    /// Stops sampling positions and drops the getter. Safe at any time.
+    void stop_sampling_positions();
+
+    /// Call once per frame (or at least once a second) from the game's own
+    /// thread with the seconds since the last call. Drives position
+    /// sampling: when the server's interval has passed it calls the getter
+    /// on this thread. Cheap when sampling is off. Never throws.
+    void tick(double dt_seconds);
+
+    /// Tell the client the game is in the background, minimised or paused
+    /// by the platform (true), or back in front (false). No positions are
+    /// sampled while it is true. Not saved.
+    void set_backgrounded(bool backgrounded);
+
+    /// The interval the last settings or session answer gave, in seconds;
+    /// 0 is off.
+    int position_sample_interval() const;
+
+    /// True while a getter is set and the server's interval is on.
+    bool is_sampling_positions() const;
 
     // --- Feedback and suggestions ------------------------------------------
 
