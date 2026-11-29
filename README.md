@@ -58,7 +58,7 @@ issue with anything you hit.
 include(FetchContent)
 FetchContent_Declare(ravensight
     GIT_REPOSITORY https://github.com/Reality-Software-Entertainment/ravensight-cpp.git
-    GIT_TAG v0.6.1)
+    GIT_TAG v0.6.2)
 FetchContent_MakeAvailable(ravensight)
 
 target_link_libraries(your_game PRIVATE ravensight::ravensight)
@@ -326,10 +326,12 @@ the same hold.
   with or without a digit, unless the run is a code name in a call or
   member place (`menu.on_pointer_click_handler`, `f_name(`) or a path that
   starts with `/` or ends in a real file extension, every piece made of
-  plain words under 32 characters (scrub contract version 7); IPv4 and IPv6 become `[ip]`; `/Users/<name>`,
+  plain words under 32 characters; IPv4 and IPv6 become `[ip]`, IPv6 short
+  forms included (`::1`, `fe80::1`, `::ffff:1.2.3.4`); `/Users/<name>`,
   `/home/<name>`, `C:\Users\<name>` and `C:\Documents and Settings\<name>`
   become `~`, the whole name, spaces included; a URL loses its query,
-  fragment and `user:password@`. Text is cut to 4 times the field's limit
+  fragment and `user:password@`, even when it is joined to the word before
+  it (scrub contract version 8). Every rule runs in linear time. Text is cut to 4 times the field's limit
   before scrubbing, then to the limit: message 200 characters, type 100.
 * **The trail** is an in-memory ring of the last 20 lines (log lines at any
   level, and the names of events you track), `+<ms since start> <level> <text>`,

@@ -2,6 +2,31 @@
 
 All notable changes to this library are documented here.
 
+## [0.6.2] - 2026-11-29
+
+Scrub contract version 8.
+
+### Fixed
+
+* A URL loses its query and fragment wherever it sits: after the other
+  rules, a last pass takes the scheme as the whole word before `://`, so
+  `1.https://`, `9https://`, `x_https://`, a scheme joined to a letter
+  outside ASCII and a placeholder before `://` count too. A URL nested in
+  another URL's path loses its `user:password@`. Every scrub rule is now a
+  linear scan instead of a regular expression, so a long hostile line can
+  no longer exhaust the stack.
+* IPv6 short forms that end in an IPv4 address (`::ffff:1.2.3.4`,
+  `::1.2.3.4`) become one `[ip]`, like `::1` and `fe80::1` already did, and
+  a full eight-group address is `[ip]` with or without a digit.
+* An email address glued to the end of one already scrubbed
+  (`a@b.com+c@d.com`) becomes `[email]` too, as on the server. The email
+  rule itself is unchanged from version 7.
+* Whitespace is the server's: a no-break space or an ideographic space ends
+  a URL query, and `Bearer` followed by a no-break space is still a token.
+* `tests/fixtures/scrub-vectors.json` is version 8 (132 cases), and the
+  tests run its 51 timing cases: 100,000 characters each, scrubbed inside
+  the 3 second limit in Debug and Release builds.
+
 ## [0.6.1] - 2026-11-28
 
 Scrub contract version 7 and the shared log severity mapping.

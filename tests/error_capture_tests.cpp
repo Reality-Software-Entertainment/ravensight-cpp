@@ -62,8 +62,8 @@ RS_TEST(scrub_matches_every_shared_vector) {
     const ravensight::json::Value* cases = vectors.find("cases");
     double version = 0;
     vectors.get_number("version", version);
-    CHECK_EQ(version, 7.0);
-    REQUIRE(cases != nullptr && cases->size() >= 70);
+    CHECK_EQ(version, 8.0);
+    REQUIRE(cases != nullptr && cases->size() == 132);
     for (std::size_t i = 0; i < cases->size(); ++i) {
         const auto& c = cases->at(i);
         const std::string out = scrub(c.get_string("in", ""));
@@ -75,6 +75,88 @@ RS_TEST(scrub_matches_every_shared_vector) {
             std::printf("    not idempotent: %s\n", c.get_string("name", "").c_str());
         }
     }
+}
+
+namespace {
+
+// UTF-16 code units in UTF-8 text, the unit the vectors file counts in.
+std::size_t utf16_units(const std::string& text) {
+    std::size_t n = 0;
+    for (const char ch : text) {
+        const auto c = static_cast<unsigned char>(ch);
+        if ((c & 0xC0) != 0x80) {
+            n += c >= 0xF0 ? 2 : 1;
+        }
+    }
+    return n;
+}
+
+} // namespace
+
+RS_TEST(scrub_runs_every_shared_timing_case_in_bounded_time) {
+    // Contract version 8: every rule is linear, so each 100,000 character
+    // timing case scrubs inside its limit (Debug builds included).
+    std::string text;
+    REQUIRE(read_text_file(std::string(RAVENSIGHT_TEST_FIXTURES) + "/scrub-vectors.json", text));
+    const ravensight::json::Value vectors = ravensight::json::Value::parse(text);
+    const ravensight::json::Value* timing = vectors.find("timing");
+    REQUIRE(timing != nullptr);
+    const ravensight::json::Value* cases = timing->find("cases");
+    double length = 0;
+    double max_ms = 0;
+    timing->get_number("length", length);
+    timing->get_number("max_ms", max_ms);
+    REQUIRE(cases != nullptr && cases->size() == 51 && length > 0 && max_ms > 0);
+    for (std::size_t i = 0; i < cases->size(); ++i) {
+        const auto& c = cases->at(i);
+        const std::string unit = c.get_string("repeat", "");
+        const std::size_t units = utf16_units(unit);
+        REQUIRE(units > 0);
+        const std::size_t count = (static_cast<std::size_t>(length) + units - 1) / units;
+        std::string input = c.get_string("prefix", "");
+        input.reserve(input.size() + unit.size() * count + 16);
+        for (std::size_t k = 0; k < count; ++k) {
+            input += unit;
+        }
+        input += c.get_string("suffix", "");
+        const auto started = std::chrono::steady_clock::now();
+        const std::string out = scrub(input);
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - started)
+                              .count();
+        if (!CHECK(ms < max_ms)) {
+            std::printf("    timing %s took %.0f ms\n", c.get_string("name", "").c_str(), ms);
+        }
+        (void)out;
+    }
+    // The URL rule is a scan, not a regex: a long word that ends in "://"
+    // (one start per word) and a long query stay linear too.
+    for (const std::string unit : {"a.", "a1", "\xC3\xA9", "_"}) {
+        std::string input;
+        while (input.size() < 200000) {
+            input += unit;
+        }
+        input += "://h/x?" + std::string(100000, '(');
+        const auto started = std::chrono::steady_clock::now();
+        const std::string out = scrub(input);
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - started)
+                              .count();
+        CHECK(ms < max_ms);
+        CHECK(out.size() < input.size());
+    }
+}
+
+RS_TEST(scrub_hand_scans_match_the_reference_at_the_edges) {
+    // Contract version 8: every rule is a linear scan; these are the edges
+    // the regular expressions they replaced had.
+    CHECK_EQ(scrub("dir C:\\Users\\"), std::string("dir ~"));
+    CHECK_EQ(scrub("C:/Users/"), std::string("~"));
+    CHECK_EQ(scrub("ip dead:beef:cafe:face:dead:beef:cafe:face end"), std::string("ip [ip] end"));
+    CHECK_EQ(scrub("call Face::Add failed"), std::string("call Face::Add failed"));
+    CHECK_EQ(scrub("x1.2.3.4 1.2.3.4x 1.2.3.4"), std::string("x1.2.3.4 1.2.3.4x [ip]"));
+    CHECK_EQ(scrub("key gt_ gt_a xgt_b"), std::string("key gt_ [token] xgt_b"));
+    CHECK_EQ(scrub("at /home/bob smith:3 /Home/x"), std::string("at ~:3 /Home/x"));
 }
 
 RS_TEST(scrub_catches_secrets_with_slashes) {
@@ -146,10 +228,16 @@ RS_TEST(scrub_field_is_fast_on_one_huge_word_shaped_run) {
 
 RS_TEST(email_scan_matches_the_regex_on_random_text) {
     // The email rule is a hand-written linear scan; it must replace exactly
-    // what [A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,} replaces. The
-    // alphabet and length (under 32, no digits, no ':' or '/') reach no
-    // other scrub rule, so scrub() is the email rule alone here.
-    const std::regex email(R"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})");
+    // what the server's (?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+
+    // \.[A-Za-z]{2,} replaces. std::regex has no lookbehind, so the reference
+    // here captures the character before instead (it is never part of an
+    // address, so the matches are the same). The alphabet and length (under
+    // 32, no digits, no ':' or '/') reach no other scrub rule except the
+    // glued email pass (contract version 8), which fires only where an
+    // [email] is followed by a local part character: those texts are skipped.
+    const std::regex email(R"((^|[^A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})");
+    const std::regex glued(R"(\[email\][A-Za-z0-9._%+-])");
+    int compared = 0;
     const std::string alphabet = "ab.@-_%+ Z";
     std::mt19937 rng(7);
     for (int n = 0; n < 20000; ++n) {
@@ -158,12 +246,21 @@ RS_TEST(email_scan_matches_the_regex_on_random_text) {
         for (std::size_t k = 0; k < len; ++k) {
             text.push_back(alphabet[rng() % alphabet.size()]);
         }
-        const std::string want = std::regex_replace(text, email, "[email]");
+        const std::string want = std::regex_replace(text, email, "$1[email]");
+        if (std::regex_search(want, glued)) {
+            continue;
+        }
+        ++compared;
         if (!CHECK_EQ(scrub(text), want)) {
             std::printf("    input: %s\n", text.c_str());
             break;
         }
     }
+    CHECK(compared > 15000);
+    // Version 7 starts no address right after a match; the glued pass then
+    // takes one that follows an [email] directly.
+    CHECK_EQ(scrub("a@b.com_c@d.com@secret-host.org x"), std::string("[email]_c@[email] x"));
+    CHECK_EQ(scrub("a@b.com+c@d.com end"), std::string("[email][email] end"));
 }
 
 RS_TEST(scrub_is_idempotent) {

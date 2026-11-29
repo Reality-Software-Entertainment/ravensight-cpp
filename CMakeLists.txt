@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(ravensight
-    VERSION 0.6.1
+    VERSION 0.6.2
     DESCRIPTION "Official C++ SDK for Ravensight player analytics"
     HOMEPAGE_URL "https://ravensight.io"
     LANGUAGES CXX)
