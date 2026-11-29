@@ -458,8 +458,8 @@ RS_TEST(report_upload_is_binary_credential_free_and_retry_polls_same_submission)
     const std::string id = "0123456789abcdef01234567";
     auto fake = std::make_shared<FakeTransport>([&](const Request& request) {
         if (ends_with(request.url,"/reports")) { ++creates; CHECK_EQ(header_value(request,"X-Session-Token"),std::string("st_test")); return json_response(201,"{\"id\":\""+id+"\",\"status\":\"pending\"}"); }
-        if (ends_with(request.url,"/upload")) return json_response(200,"{\"url\":\"https://storage.test/\",\"fields\":{\"key\":\"staging/test\",\"policy\":\"signed\"}}");
-        if (request.url == "https://storage.test/") { ++uploads; CHECK(header_value(request,"X-API-Key").empty()); CHECK(header_value(request,"X-Session-Token").empty()); CHECK(header_value(request,"Authorization").empty()); CHECK(request.body.find(std::string("\x89PNG\0binary",11)) != std::string::npos); return json_response(204,""); }
+        if (ends_with(request.url,"/upload")) return json_response(200,"{\"url\":\"https://files.ravensight.io/reports/\",\"fields\":{\"key\":\"staging/test\",\"policy\":\"signed\"}}");
+        if (request.url == "https://files.ravensight.io/reports/") { ++uploads; CHECK(header_value(request,"X-API-Key").empty()); CHECK(header_value(request,"X-Session-Token").empty()); CHECK(header_value(request,"Authorization").empty()); CHECK(request.body.find(std::string("\x89PNG\0binary",11)) != std::string::npos); return json_response(204,""); }
         if (ends_with(request.url,"/finalize")) { ++finalizes; return json_response(202,"{\"id\":\""+id+"\",\"status\":\"processing\"}"); }
         if (ends_with(request.url,"/"+id)) return json_response(200,"{\"id\":\""+id+"\",\"status\":\"complete\",\"reportId\":\"visible\"}");
         return default_routes(request);
@@ -487,16 +487,47 @@ RS_TEST(report_preparation_rejects_invalid_or_unbounded_input_without_network) {
     bool refused=false; client.submit_report(report,[&](const ReportResult& r){refused=!r.ok;}); CHECK(refused);
 }
 RS_TEST(report_rejects_insecure_or_credentialed_upload_grants_without_storage_request) {
-    for (const std::string url : {"http://storage.test", "https://user:secret@storage.test", "x"}) {
+    // Upload host check, version 1: an address that is not our files host (or
+    // today's storage host, by digest) is refused before any connection, so
+    // the only requests made are to the API, and nothing is finalized.
+    for (const std::string url : {"http://files.ravensight.io/reports/", "https://user:secret@files.ravensight.io/reports/", "x",
+                                  "https://storage.example.test/", "https://files.ravensight.io.example.com/",
+                                  "https://files.ravensight.io:443/reports/", "https://files.ravensight.io./reports/",
+                                  "https://a.files.ravensight.io/", "https://files.ravensight.io/reports/#x"}) {
+        std::atomic<int> outside{0}, finalizes{0};
         auto fake=std::make_shared<FakeTransport>([&](const Request& request){
+            if (request.url.compare(0, 24, "https://api.example.test") != 0) { ++outside; return json_response(204,""); }
             if (ends_with(request.url,"/reports")) return json_response(201,"{\"id\":\"0123456789abcdef01234567\",\"status\":\"pending\"}");
             if (ends_with(request.url,"/upload")) return json_response(200,"{\"url\":"+json::escape_string(url)+",\"fields\":{}}");
+            if (ends_with(request.url,"/finalize")) ++finalizes;
             return default_routes(request);
         });
         Client client(test_config(),std::make_unique<ProxyTransport>(fake));
         auto report=client.prepare_report("valid-id","message","bug",std::string("\x89PNG",4));
         std::promise<ReportResult> promise; auto ready=promise.get_future(); client.submit_report(report,[&](const ReportResult& r){promise.set_value(r);});
         REQUIRE(ready.wait_for(std::chrono::seconds(3)) == std::future_status::ready); CHECK_EQ(ready.get().code,std::string("invalid_upload"));
+        if (!CHECK_EQ(outside.load(),0)) std::printf("    url: %s\n", url.c_str());
+        CHECK_EQ(finalizes.load(),0);
+    }
+}
+RS_TEST(report_upload_redirect_is_a_failed_upload_and_is_not_followed) {
+    for (const long status : {301L, 302L, 303L, 307L, 308L}) {
+        std::atomic<int> uploads{0}, elsewhere{0}, finalizes{0};
+        auto fake=std::make_shared<FakeTransport>([&](const Request& request){
+            if (ends_with(request.url,"/reports")) return json_response(201,"{\"id\":\"0123456789abcdef01234567\",\"status\":\"pending\"}");
+            if (ends_with(request.url,"/upload")) return json_response(200,"{\"url\":\"https://files.ravensight.io/reports/\",\"fields\":{}}");
+            if (request.url=="https://files.ravensight.io/reports/") { ++uploads; Response r=json_response(status,""); return r; }
+            if (request.url.find("elsewhere") != std::string::npos) { ++elsewhere; return json_response(204,""); }
+            if (ends_with(request.url,"/finalize")) ++finalizes;
+            return default_routes(request);
+        });
+        Client client(test_config(),std::make_unique<ProxyTransport>(fake));
+        auto report=client.prepare_report("stable-report","message","bug",std::string("\x89PNG",4));
+        std::promise<ReportResult> promise; auto ready=promise.get_future(); client.submit_report(report,[&](const ReportResult& r){promise.set_value(r);});
+        REQUIRE(ready.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
+        const ReportResult result = ready.get();
+        CHECK(!result.ok); CHECK_EQ(result.code,std::string("upload_failed")); CHECK_EQ(result.http_status,status);
+        CHECK_EQ(uploads.load(),1); CHECK_EQ(elsewhere.load(),0); CHECK_EQ(finalizes.load(),0);
     }
 }
 RS_TEST(report_optout_during_create_prevents_upload_even_after_reenable) {
@@ -519,8 +550,8 @@ RS_TEST(report_failed_upload_is_explicit_and_does_not_fallback_or_finalize) {
     std::atomic<int> creates{0}, uploads{0}, finalizes{0};
     auto fake=std::make_shared<FakeTransport>([&](const Request& request){
         if (ends_with(request.url,"/reports")) { ++creates; return json_response(201,"{\"id\":\"0123456789abcdef01234567\",\"status\":\"pending\"}"); }
-        if (ends_with(request.url,"/upload")) return json_response(200,"{\"url\":\"https://storage.test/\",\"fields\":{}}");
-        if (request.url=="https://storage.test/") { ++uploads; return json_response(503,""); }
+        if (ends_with(request.url,"/upload")) return json_response(200,"{\"url\":\"https://files.ravensight.io/reports/\",\"fields\":{}}");
+        if (request.url=="https://files.ravensight.io/reports/") { ++uploads; return json_response(503,""); }
         if (ends_with(request.url,"/finalize")) ++finalizes;
         return default_routes(request);
     });

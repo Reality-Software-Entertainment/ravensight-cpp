@@ -26,6 +26,18 @@ Scrub contract version 8.
 * `tests/fixtures/scrub-vectors.json` is version 8 (132 cases), and the
   tests run its 51 timing cases: 100,000 characters each, scrubbed inside
   the 3 second limit in Debug and Release builds.
+## Unreleased
+
+### Changed
+
+* Screenshot uploads only go to Ravensight's own file host (or today's
+  storage host until the switch), and are refused before sending otherwise,
+  with the existing `invalid_upload` result. The check is the shared upload
+  host check, version 1: an exact `https://` address with a plain host name,
+  no user name, port, fragment, backslash, space or letter outside ASCII.
+* Uploads never follow a redirect: a redirect answer is a failed upload
+  (`upload_failed`). A custom `Transport` must not follow redirects either;
+  the built in one never does.
 
 ## [0.6.1] - 2026-11-28
 
