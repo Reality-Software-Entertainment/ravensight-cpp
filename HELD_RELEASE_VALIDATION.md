@@ -37,10 +37,12 @@ No live service requests, pushes, tags or publication were performed.
 
 ## 0.6.2: scrub contract version 8 (November 29, 2026)
 
-- Branch `feat/r16-scrub8`. `tests/fixtures/scrub-vectors.json` is version 8 (95 cases, 35
-  timing cases). Before the change 6 cases failed (URL after `_` and after a digit; four IPv6
-  short forms ending in an IPv4 address); all pass after it, a second scrub changes nothing, and
-  every timing case scrubs 100,000 characters inside 3 seconds.
+- Branch `feat/r16-scrub8`. `tests/fixtures/scrub-vectors.json` is version 8 (110 cases, 45
+  timing cases). On the version 7 code 18 cases failed (URLs after `_` or a digit, nested
+  userinfo, a query after a URL with no letter scheme, Unicode spaces, IPv6 forms ending in an
+  IPv4 address, a mapped address after a long run, a URL query past a no-break space), and the
+  JWT timing cases (`eyJ-`, `-eyJ`) ran for over 11 minutes in Debug with `std::regex`; all pass after it, a second scrub changes nothing, and every timing case
+  scrubs 100,000 characters inside 3 seconds.
 - `cmake` Debug and Release builds and `ctest` on macOS (Apple clang): 265 tests, zero failures.
 - Not run: Windows (MSVC), Linux, a packaged game. Not tagged, pushed to GitHub or published.
 

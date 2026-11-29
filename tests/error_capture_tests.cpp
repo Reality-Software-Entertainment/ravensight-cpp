@@ -63,7 +63,7 @@ RS_TEST(scrub_matches_every_shared_vector) {
     double version = 0;
     vectors.get_number("version", version);
     CHECK_EQ(version, 8.0);
-    REQUIRE(cases != nullptr && cases->size() >= 95);
+    REQUIRE(cases != nullptr && cases->size() >= 110);
     for (std::size_t i = 0; i < cases->size(); ++i) {
         const auto& c = cases->at(i);
         const std::string out = scrub(c.get_string("in", ""));
@@ -106,7 +106,7 @@ RS_TEST(scrub_runs_every_shared_timing_case_in_bounded_time) {
     double max_ms = 0;
     timing->get_number("length", length);
     timing->get_number("max_ms", max_ms);
-    REQUIRE(cases != nullptr && cases->size() >= 35 && length > 0 && max_ms > 0);
+    REQUIRE(cases != nullptr && cases->size() >= 45 && length > 0 && max_ms > 0);
     for (std::size_t i = 0; i < cases->size(); ++i) {
         const auto& c = cases->at(i);
         const std::string unit = c.get_string("repeat", "");

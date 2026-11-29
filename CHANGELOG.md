@@ -8,14 +8,18 @@ Scrub contract version 8.
 
 ### Fixed
 
-* A URL loses its query and fragment wherever it sits: the scheme is the
-  whole word before `://`, so `1.https://`, `9https://`, `x_https://` and a
-  scheme joined to a letter outside ASCII are URLs too. The URL rule is now
-  a linear scan instead of a regular expression.
+* A URL loses its query and fragment wherever it sits: after the other
+  rules, a last pass takes the scheme as the whole word before `://`, so
+  `1.https://`, `9https://`, `x_https://`, a scheme joined to a letter
+  outside ASCII and a placeholder before `://` count too. A URL nested in
+  another URL's path loses its `user:password@`. The URL, `Bearer` and JWT
+  rules are now linear scans instead of regular expressions.
 * IPv6 short forms that end in an IPv4 address (`::ffff:1.2.3.4`,
   `::1.2.3.4`) become one `[ip]`, like `::1` and `fe80::1` already did.
-* `tests/fixtures/scrub-vectors.json` is version 8 (95 cases), and the
-  tests run its 35 timing cases: 100,000 characters each, scrubbed inside
+* Whitespace is the server's: a no-break space or an ideographic space ends
+  a URL query, and `Bearer` followed by a no-break space is still a token.
+* `tests/fixtures/scrub-vectors.json` is version 8 (110 cases), and the
+  tests run its 45 timing cases: 100,000 characters each, scrubbed inside
   the 3 second limit in Debug and Release builds.
 
 ## [0.6.1] - 2026-11-28
