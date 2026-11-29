@@ -29,6 +29,7 @@
 #include "ravensight/curl_transport.hpp"
 #include "ravensight/version.hpp"
 #include "storage.hpp"
+#include "upload_host.hpp"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -948,10 +949,9 @@ public:
             if (!valid()) return failed("report_session_changed");
             if (response.status != 200) return failed("upload_authorization_failed", response.status);
             const auto grant = response.parse_json(); const auto url = grant.get_string("url", ""); const auto* fields = grant.find("fields");
-            if (url.size() < 9) return failed("invalid_upload");
-            const auto authority_end = url.find('/', 8); const auto authority = url.substr(8, authority_end == std::string::npos ? std::string::npos : authority_end - 8);
-            if (url.compare(0, 8, "https://") != 0 || authority.empty() || authority.find('@') != std::string::npos ||
-                url.find_first_of("\r\n\t \\") != std::string::npos || !fields || !fields->is_object() || fields->size() > 32) return failed("invalid_upload");
+            // Upload host check, version 1 (upload_host.hpp): checked before any
+            // connection is opened; a refused address sends nothing.
+            if (!detail::upload_url_allowed(url) || !fields || !fields->is_object() || fields->size() > 32) return failed("invalid_upload");
             const std::string boundary = "rs-" + detail::sha256_hex(report->payload + report->image);
             std::string multipart;
             for (const auto& field : fields->members()) {

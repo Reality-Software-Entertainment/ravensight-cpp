@@ -979,6 +979,10 @@ reports use 1 event. Charges, processing, cancellation and refunds are server-au
 An upload/finalization error is not proof that a report was uncharged: explicitly poll or
 cancel the same handle. Enable the Player Reports backend and worker before integration.
 The storage upload uses HTTPS multipart with no ingest, session or playtest credentials.
+Screenshot uploads only go to Ravensight's own file host (or today's storage host until
+the switch), and any other address is refused before anything is sent, with `invalid_upload`.
+Uploads never follow a redirect: a redirect answer is a failed upload (`upload_failed`). A
+custom `Transport` must not follow redirects either; the built in one never does.
 
 ## Contributing
 

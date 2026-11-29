@@ -71,6 +71,12 @@ struct Response {
 /// translate every failure into a Response with status 0. The Client calls
 /// send from its single worker thread only, so implementations do not need
 /// to be reentrant.
+///
+/// Implementations must not follow redirects: return a 3xx as the response.
+/// The Client treats any status outside 2xx as a failure, and a screenshot
+/// upload is only ever sent to an address that passed the upload host check,
+/// which a followed redirect would get around. The built-in CurlTransport
+/// never follows one.
 class Transport {
 public:
     virtual ~Transport() = default;

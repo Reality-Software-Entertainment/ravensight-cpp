@@ -2,6 +2,19 @@
 
 All notable changes to this library are documented here.
 
+## Unreleased
+
+### Changed
+
+* Screenshot uploads only go to Ravensight's own file host (or today's
+  storage host until the switch), and are refused before sending otherwise,
+  with the existing `invalid_upload` result. The check is the shared upload
+  host check, version 1: an exact `https://` address with a plain host name,
+  no user name, port, fragment, backslash, space or letter outside ASCII.
+* Uploads never follow a redirect: a redirect answer is a failed upload
+  (`upload_failed`). A custom `Transport` must not follow redirects either;
+  the built in one never does.
+
 ## [0.6.1] - 2026-11-28
 
 Scrub contract version 7 and the shared log severity mapping.
