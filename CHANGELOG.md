@@ -2,7 +2,29 @@
 
 All notable changes to this library are documented here.
 
-## [0.6.2] - 2026-11-29
+## [0.7.0] - 2026-11-29
+
+Sampled positions for Level heatmaps.
+
+### Added
+
+* `Client::sample_positions(PositionGetter)` and
+  `Client::stop_sampling_positions()`. The client reads
+  `positionSampling.intervalSeconds` from the settings and session answers
+  (2, 5, 10, 30 or 60; absent, 0, 1 or anything else is off) and, every
+  interval, sends one `rs_position` event with data
+  `{ rs_kind: "position", rs_x, rs_y, level }` through `track()`.
+* `Client::tick(dt_seconds)` drives sampling from the game's loop, so the
+  getter runs on the game's thread, never on the worker. A changed interval
+  starts the wait again; 0 stops it.
+* `Client::set_backgrounded(bool)`: nothing is sampled while the game says
+  it is in the background.
+* At most 3,600 samples a session (`max_position_samples`), counted again
+  when a new session opens. Nothing without a key, before consent or while
+  the client is not collecting. A getter that throws or returns a bad
+  position sends nothing and logs one warning for the run.
+* `Client::position_sample_interval()` and
+  `Client::is_sampling_positions()`.
 
 Scrub contract version 8.
 
@@ -26,7 +48,6 @@ Scrub contract version 8.
 * `tests/fixtures/scrub-vectors.json` is version 8 (132 cases), and the
   tests run its 51 timing cases: 100,000 characters each, scrubbed inside
   the 3 second limit in Debug and Release builds.
-## Unreleased
 
 ### Changed
 

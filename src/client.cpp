@@ -844,6 +844,134 @@ public:
         }
     }
 
+    // --- Sampled positions ---------------------------------------------------
+    //
+    // The getter only ever runs inside tick(), on the thread the game calls
+    // tick() from, and never under mutex_ (it may call back into the client).
+
+    bool sample_positions(PositionGetter getter) {
+        if (!getter || inert_) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (shutdown_requested_) {
+            return false;
+        }
+        position_getter_ = std::make_shared<PositionGetter>(std::move(getter));
+        position_elapsed_ = 0.0;
+        return true;
+    }
+
+    void stop_sampling_positions() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        position_getter_.reset();
+        position_elapsed_ = 0.0;
+    }
+
+    void set_backgrounded(bool backgrounded) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        position_backgrounded_ = backgrounded;
+    }
+
+    int position_sample_interval() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return position_interval_;
+    }
+
+    bool is_sampling_positions() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return position_getter_ != nullptr && position_interval_ > 0 && !shutdown_requested_;
+    }
+
+    void tick(double dt_seconds) {
+        if (inert_ || !std::isfinite(dt_seconds) || dt_seconds <= 0.0) {
+            return;
+        }
+        std::shared_ptr<PositionGetter> getter;
+        unsigned long long epoch = 0;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!position_getter_ || position_interval_ <= 0 || shutdown_requested_) {
+                position_elapsed_ = 0.0;
+                return;
+            }
+            position_elapsed_ += dt_seconds;
+            if (position_elapsed_ < static_cast<double>(position_interval_)) {
+                return;
+            }
+            // One sample per interval: a long frame does not catch up.
+            position_elapsed_ = 0.0;
+            if (position_backgrounded_ || !queue_.is_active()) {
+                return;
+            }
+            if (position_counted_epoch_ != position_session_epoch_) {
+                position_counted_epoch_ = position_session_epoch_;
+                position_count_ = 0;
+            }
+            if (position_count_ >= max_position_samples) {
+                return;
+            }
+            getter = position_getter_;
+            epoch = position_session_epoch_;
+        }
+        std::optional<Position> position;
+        try {
+            position = (*getter)();
+        } catch (...) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!position_throw_warned_) {
+                position_throw_warned_ = true;
+                note_locked("sample_positions: the getter threw; no sample sent "
+                            "(further throws are not logged)", true);
+            }
+            return;
+        }
+        if (!position) {
+            return;
+        }
+        const bool level_ok = position->level.find_first_not_of(" \t\r\n") != std::string::npos;
+        if (!std::isfinite(position->x) || !std::isfinite(position->y) || !level_ok) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!position_shape_warned_) {
+                position_shape_warned_ = true;
+                note_locked("sample_positions: the getter must return finite x and y and a level "
+                            "name, or std::nullopt; no sample sent (further bad positions are not logged)",
+                            true);
+            }
+            return;
+        }
+        if (!track("rs_position", EventData{{"rs_kind", "position"},
+                                            {"rs_x", position->x},
+                                            {"rs_y", position->y},
+                                            {"level", position->level}})) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (position_counted_epoch_ == epoch) {
+            ++position_count_;
+        }
+    }
+
+    // positionSampling: {intervalSeconds} from a settings or session answer.
+    // Absent, 0, 1 or any value outside position_sample_seconds is off. A
+    // changed interval restarts the count to the next sample.
+    void apply_position_answer_locked(const json::Value& answer) {
+        int seconds = 0;
+        const json::Value* value = answer.find("positionSampling");
+        double given = 0.0;
+        if (value != nullptr && value->is_object() && value->get_number("intervalSeconds", given)) {
+            for (int allowed : position_sample_seconds) {
+                if (given == static_cast<double>(allowed)) {
+                    seconds = allowed;
+                }
+            }
+        }
+        if (seconds != position_interval_) {
+            position_interval_ = seconds;
+            position_elapsed_ = 0.0;
+        }
+    }
+
     void flush() {
         std::lock_guard<std::mutex> lock(mutex_);
         nudge_ = true;
@@ -1378,6 +1506,7 @@ public:
             // Nothing reinstalls after this: update_capture_locked checks
             // shutdown_requested_.
             update_capture_locked();
+            position_getter_.reset();
             cv_.notify_all();
         }
         if (worker_.joinable()) {
@@ -2215,6 +2344,7 @@ private:
                 return;
             }
             apply_capture_answer_locked(response.parse_json());
+            apply_position_answer_locked(response.parse_json());
             return;
         }
         if (handle_refusal(response)) {
@@ -2329,7 +2459,9 @@ private:
                     return false;
                 }
                 queue_.set_session(token, expires_at);
+                ++position_session_epoch_; // a new session: the sample count starts again
                 apply_capture_answer_locked(parsed);
+                apply_position_answer_locked(parsed);
                 if (join_token_ == join_token) {
                     join_token_.clear();
                 }
@@ -2890,6 +3022,18 @@ private:
     const std::chrono::steady_clock::time_point run_start_ = std::chrono::steady_clock::now();
     bool shutdown_requested_ = false;
 
+    // Sampled positions, guarded by mutex_. The getter is copied out and
+    // called without the lock, on the game's thread, from tick().
+    std::shared_ptr<PositionGetter> position_getter_;
+    int position_interval_ = 0;
+    double position_elapsed_ = 0.0;
+    bool position_backgrounded_ = false;
+    unsigned long long position_session_epoch_ = 0;
+    unsigned long long position_counted_epoch_ = 0;
+    int position_count_ = 0;
+    bool position_throw_warned_ = false;
+    bool position_shape_warned_ = false;
+
     // Delivery contract state, guarded by mutex_.
     std::string queue_path_;
     std::string attribution_path_;
@@ -2947,6 +3091,12 @@ bool Client::track(const std::string& event_name, const EventData& data) {
 }
 
 void Client::sample_frame(double dt_seconds) { impl_->sample_frame(dt_seconds); }
+bool Client::sample_positions(PositionGetter getter) { return impl_->sample_positions(std::move(getter)); }
+void Client::stop_sampling_positions() { impl_->stop_sampling_positions(); }
+void Client::tick(double dt_seconds) { impl_->tick(dt_seconds); }
+void Client::set_backgrounded(bool backgrounded) { impl_->set_backgrounded(backgrounded); }
+int Client::position_sample_interval() const { return impl_->position_sample_interval(); }
+bool Client::is_sampling_positions() const { return impl_->is_sampling_positions(); }
 
 void Client::set_error_capture(bool enabled) { impl_->set_error_capture(enabled); }
 bool Client::is_error_capture_active() const { return impl_->is_error_capture_active(); }

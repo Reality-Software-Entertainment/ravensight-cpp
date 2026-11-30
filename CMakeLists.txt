@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(ravensight
-    VERSION 0.6.2
+    VERSION 0.7.0
     DESCRIPTION "Official C++ SDK for Ravensight player analytics"
     HOMEPAGE_URL "https://ravensight.io"
     LANGUAGES CXX)
@@ -90,7 +90,8 @@ if(RAVENSIGHT_BUILD_TESTS)
         tests/wave_client_tests.cpp
         tests/identify_tests.cpp
         tests/campaign_link_tests.cpp
-        tests/upload_host_tests.cpp)
+        tests/upload_host_tests.cpp
+        tests/position_tests.cpp)
     target_link_libraries(ravensight_tests PRIVATE ravensight::ravensight)
     target_include_directories(ravensight_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_compile_definitions(ravensight_tests PRIVATE
