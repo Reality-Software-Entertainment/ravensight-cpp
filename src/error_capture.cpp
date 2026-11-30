@@ -51,27 +51,312 @@ using std::regex;
 using std::regex_constants::ECMAScript;
 using std::regex_constants::icase;
 
-const regex& url_query() {
-    static const regex re(
-        R"(\b([a-z][a-z0-9+.-]*://)(?:[^\s/?#'"<>]*@)?([^\s?#'"<>]*)(?:[?#][^\s'"<>]*)?)",
-        ECMAScript | icase);
-    return re;
+/// The length of the whitespace character at s[i], 0 when there is none:
+/// JavaScript's \s, which the server uses (contract version 8): U+0009 to
+/// U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029,
+/// U+202F, U+205F, U+3000 and U+FEFF, decoded from UTF-8.
+std::size_t space_len(const std::string& s, std::size_t i) {
+    const auto c = static_cast<unsigned char>(s[i]);
+    if (c == ' ' || (c >= 0x09 && c <= 0x0D)) {
+        return 1;
+    }
+    if (c < 0x80 || i + 1 >= s.size()) {
+        return 0;
+    }
+    const auto b1 = static_cast<unsigned char>(s[i + 1]);
+    if (c == 0xC2) {
+        return b1 == 0xA0 ? 2 : 0;
+    }
+    if (i + 2 >= s.size()) {
+        return 0;
+    }
+    const auto b2 = static_cast<unsigned char>(s[i + 2]);
+    const bool space = (c == 0xE1 && b1 == 0x9A && b2 == 0x80) ||
+                       (c == 0xE2 && b1 == 0x80 && ((b2 >= 0x80 && b2 <= 0x8A) || b2 == 0xA8 || b2 == 0xA9 || b2 == 0xAF)) ||
+                       (c == 0xE2 && b1 == 0x81 && b2 == 0x9F) || (c == 0xE3 && b1 == 0x80 && b2 == 0x80) ||
+                       (c == 0xEF && b1 == 0xBB && b2 == 0xBF);
+    return space ? 3 : 0;
 }
 
-/// Replaces every match of re with what fn returns for it.
-template <typename Fn>
-std::string replace_each(const std::string& text, const regex& re, Fn fn) {
-    std::string out;
-    std::size_t last = 0;
-    for (auto it = std::sregex_iterator(text.begin(), text.end(), re); it != std::sregex_iterator();
-         ++it) {
-        const std::smatch& match = *it;
-        const auto position = static_cast<std::size_t>(match.position(0));
-        out.append(text, last, position - last);
-        out += fn(match);
-        last = position + static_cast<std::size_t>(match.length(0));
+/// A URL stop character: whitespace, a quote, '<' or '>'.
+bool is_url_stop(const std::string& s, std::size_t i) {
+    const char c = s[i];
+    return c == '\'' || c == '"' || c == '<' || c == '>' || space_len(s, i) > 0;
+}
+
+/// From j, the end of [^\s/?#'"<>]* and the last '@' in it (npos if none).
+std::size_t scan_userinfo(const std::string& s, std::size_t j, std::size_t& last_at) {
+    last_at = std::string::npos;
+    std::size_t k = j;
+    for (; k < s.size(); ++k) {
+        const char c = s[k];
+        if (c == '/' || c == '?' || c == '#' || is_url_stop(s, k)) {
+            break;
+        }
+        if (c == '@') {
+            last_at = k;
+        }
     }
-    out.append(text, last, std::string::npos);
+    return k;
+}
+
+/// From j, the host and path [^\s?#'"<>]* (its end in path_end), then the
+/// end of an optional query or fragment [?#][^\s'"<>]* (a '(' does not end it).
+std::size_t scan_host_and_query(const std::string& s, std::size_t j, std::size_t& path_end) {
+    std::size_t p = j;
+    while (p < s.size() && s[p] != '?' && s[p] != '#' && !is_url_stop(s, p)) {
+        ++p;
+    }
+    path_end = p;
+    if (p < s.size() && (s[p] == '?' || s[p] == '#')) {
+        while (p < s.size() && !is_url_stop(s, p)) {
+            ++p;
+        }
+    }
+    return p;
+}
+
+bool is_v7_scheme_byte(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' ||
+           c == '.' || c == '-';
+}
+
+/// 1. scheme://[userinfo@]host/path[?query][#fragment] keeps scheme, host
+/// and path. Version 7's rule, unchanged: the scheme starts with a letter
+/// where the character before is not one of [a-z0-9+.-]. Userinfo goes up
+/// to the LAST '@' before the path. Hand written and linear: one start per
+/// run of the scheme alphabet.
+std::string replace_urls(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    std::size_t i = 0;
+    while (i < s.size()) {
+        if (!is_v7_scheme_byte(s[i]) || (i > 0 && is_v7_scheme_byte(s[i - 1]))) {
+            out.push_back(s[i++]);
+            continue;
+        }
+        std::size_t j = i;
+        while (j < s.size() && is_v7_scheme_byte(s[j])) {
+            ++j;
+        }
+        const bool letter = (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z');
+        if (!letter || s.compare(j, 3, "://") != 0) {
+            out.append(s, i, j - i); // every start inside this run stops here too
+            i = j;
+            continue;
+        }
+        j += 3;
+        out.append(s, i, j - i);
+        std::size_t last_at = std::string::npos;
+        scan_userinfo(s, j, last_at);
+        if (last_at != std::string::npos) {
+            j = last_at + 1; // drop user:password@
+        }
+        std::size_t path_end = j;
+        const std::size_t end = scan_host_and_query(s, j, path_end);
+        out.append(s, j, path_end - j);
+        i = end;
+    }
+    return out;
+}
+
+bool is_continuation_byte(char ch) {
+    return (static_cast<unsigned char>(ch) & 0xC0) == 0x80;
+}
+
+/// Whether the character that starts at byte i is a word character of the
+/// last URL passes (contract version 8): an ASCII letter or digit, '_',
+/// '+', '.', '-', or a character outside ASCII that is not whitespace.
+bool is_scheme_word_at(const std::string& s, std::size_t i) {
+    const auto c = static_cast<unsigned char>(s[i]);
+    if (c < 0x80) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
+               c == '+' || c == '.' || c == '-';
+    }
+    return space_len(s, i) == 0;
+}
+
+/// The end of the (possibly empty) scheme word at i when "://" follows it,
+/// or npos. A word starts only on a character boundary where the character
+/// before is not a word character.
+std::size_t scheme_word_end(const std::string& s, std::size_t i) {
+    if (is_continuation_byte(s[i])) {
+        return std::string::npos;
+    }
+    if (i > 0) {
+        std::size_t k = i - 1;
+        while (k > 0 && i - k < 4 && is_continuation_byte(s[k])) {
+            --k;
+        }
+        if (is_scheme_word_at(s, k)) {
+            return std::string::npos;
+        }
+    }
+    std::size_t j = i;
+    while (j < s.size() && (is_continuation_byte(s[j]) || is_scheme_word_at(s, j))) {
+        ++j;
+    }
+    return s.compare(j, 3, "://") == 0 ? j + 3 : std::string::npos;
+}
+
+/// 13 and 14. The last URL passes (contract version 8), after the long
+/// runs, so they only ever remove more than version 7 did. Pass A: every
+/// word:// loses a userinfo ...@ right after it, without consuming the path
+/// (a URL nested in another URL's path loses its password too). Pass B:
+/// word://host/path loses its query and fragment wherever the word starts
+/// (1.https://, a letter outside ASCII, [token]://, (://).
+std::string replace_urls_last(const std::string& s) {
+    std::string a;
+    a.reserve(s.size());
+    for (std::size_t i = 0; i < s.size();) {
+        const std::size_t j = scheme_word_end(s, i);
+        std::size_t last_at = std::string::npos;
+        if (j != std::string::npos) {
+            scan_userinfo(s, j, last_at);
+        }
+        if (last_at == std::string::npos) {
+            a.push_back(s[i++]);
+            continue;
+        }
+        a.append(s, i, j - i);
+        i = last_at + 1;
+    }
+    std::string out;
+    out.reserve(a.size());
+    for (std::size_t i = 0; i < a.size();) {
+        const std::size_t j = scheme_word_end(a, i);
+        if (j == std::string::npos) {
+            out.push_back(a[i++]);
+            continue;
+        }
+        std::size_t path_end = j;
+        const std::size_t end = scan_host_and_query(a, j, path_end);
+        out.append(a, i, path_end - i);
+        i = end;
+    }
+    return out;
+}
+
+/// "Bearer" (any case) at an ASCII word boundary, whitespace (the server's
+/// set), then [A-Za-z0-9\-._~+/]+ and any '=': the whole match is [token].
+std::string replace_bearer(const std::string& s) {
+    const auto word = [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    };
+    const auto token = [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
+               c == '.' || c == '_' || c == '~' || c == '+' || c == '/';
+    };
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size();) {
+        bool hit = (i == 0 || !word(s[i - 1])) && i + 6 <= s.size();
+        for (std::size_t k = 0; hit && k < 6; ++k) {
+            const char c = s[i + k];
+            hit = (c | 0x20) == "bearer"[k];
+        }
+        std::size_t j = i + 6;
+        if (hit && (j >= s.size() || space_len(s, j) == 0)) {
+            hit = false;
+        }
+        while (hit && j < s.size() && space_len(s, j) > 0) {
+            j += space_len(s, j);
+        }
+        const std::size_t token_start = j;
+        while (hit && j < s.size() && token(s[j])) {
+            ++j;
+        }
+        if (!hit || j == token_start) {
+            out.push_back(s[i++]);
+            continue;
+        }
+        while (j < s.size() && s[j] == '=') {
+            ++j;
+        }
+        out += "[token]";
+        i = j;
+    }
+    return out;
+}
+
+/// eyJ at an ASCII word boundary, then [A-Za-z0-9_-]+ "." [A-Za-z0-9_-]+ "."
+/// [A-Za-z0-9_-]* becomes [token], with version 7's exact output in linear
+/// time (contract version 8): a failed start skips to the end of its first
+/// [A-Za-z0-9_-] segment, because every later start in that segment fails
+/// the same way.
+std::string replace_jwts(const std::string& s) {
+    const auto seg = [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    };
+    const auto word = [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    };
+    std::string out;
+    out.reserve(s.size());
+    std::size_t i = 0;
+    while (i < s.size()) {
+        if (s.compare(i, 3, "eyJ") != 0 || (i > 0 && word(s[i - 1]))) {
+            out.push_back(s[i++]);
+            continue;
+        }
+        std::size_t j = i + 3;
+        while (j < s.size() && seg(s[j])) {
+            ++j;
+        }
+        const std::size_t first_end = j;
+        bool ok = j > i + 3 && j < s.size() && s[j] == '.';
+        if (ok) {
+            const std::size_t second = ++j;
+            while (j < s.size() && seg(s[j])) {
+                ++j;
+            }
+            ok = j > second && j < s.size() && s[j] == '.';
+        }
+        if (ok) {
+            ++j;
+            while (j < s.size() && seg(s[j])) {
+                ++j;
+            }
+            out += "[token]";
+            i = j;
+        } else {
+            out.append(s, i, first_end - i);
+            i = first_end;
+        }
+    }
+    return out;
+}
+
+/// (?<![0-9A-Fa-f:])[0-9A-Fa-f:]*:\[ip\] becomes [ip] when it holds "::"
+/// (contract version 8): a short form that ended in an IPv4 address, which
+/// the IPv4 rule already replaced (::ffff:[ip], ::[ip]). One start per run.
+std::string replace_ipv6_mapped(const std::string& s) {
+    const auto hex_colon = [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':';
+    };
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size();) {
+        if (!hex_colon(s[i]) || (i > 0 && hex_colon(s[i - 1]))) {
+            out.push_back(s[i++]);
+            continue;
+        }
+        std::size_t j = i;
+        while (j < s.size() && hex_colon(s[j])) {
+            ++j;
+        }
+        if (s[j - 1] == ':' && s.compare(j, 4, "[ip]") == 0) {
+            bool doubled = false;
+            for (std::size_t k = i; k + 1 < j && !doubled; ++k) {
+                doubled = s[k] == ':' && s[k + 1] == ':';
+            }
+            out += doubled ? std::string("[ip]") : s.substr(i, j + 4 - i);
+            i = j + 4;
+        } else {
+            out.append(s, i, j - i);
+            i = j;
+        }
+    }
     return out;
 }
 
@@ -307,55 +592,357 @@ bool is_alpha(char c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
 
-/// The email rule, [A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}, as a
-/// linear scan with the same leftmost, greedy matches as std::regex_replace
-/// (which rescans a long run from every position: quadratic).
+/// [A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,} anchored at i, with the
+/// greedy domain (the last '.' with a character before it and two or more
+/// letters after it): the match end, or npos. local_end is where the local
+/// part's run ends, so a miss can skip to it.
+std::size_t email_at(const std::string& text, std::size_t i, std::size_t& local_end) {
+    std::size_t j = i;
+    while (j < text.size() && is_email_local(text[j])) {
+        ++j;
+    }
+    local_end = j;
+    if (j == i || j >= text.size() || text[j] != '@') {
+        return std::string::npos;
+    }
+    const std::size_t d = j + 1;
+    std::size_t e = d;
+    while (e < text.size() && (is_alnum(text[e]) || text[e] == '.' || text[e] == '-')) {
+        ++e;
+    }
+    for (std::size_t k = e; k-- > d + 1;) {
+        if (text[k] != '.') {
+            continue;
+        }
+        std::size_t n = k + 1;
+        while (n < e && is_alpha(text[n])) {
+            ++n;
+        }
+        if (n - (k + 1) >= 2) {
+            return n;
+        }
+    }
+    return std::string::npos;
+}
+
+/// The email rule, version 7's exactly, as a linear scan: an address starts
+/// only where the character before (in the original text, so not right
+/// after a match either) is not a local part character, as the server's
+/// lookbehind does.
 std::string replace_emails(const std::string& text) {
     std::string out;
     out.reserve(text.size());
     std::size_t i = 0;
     while (i < text.size()) {
-        if (!is_email_local(text[i])) {
+        if (!is_email_local(text[i]) || (i > 0 && is_email_local(text[i - 1]))) {
             out.push_back(text[i++]);
             continue;
         }
-        std::size_t j = i;
-        while (j < text.size() && is_email_local(text[j])) {
-            ++j;
-        }
-        std::size_t match_end = 0;
-        if (j < text.size() && text[j] == '@') {
-            const std::size_t d = j + 1;
-            std::size_t e = d;
-            while (e < text.size() && (is_alnum(text[e]) || text[e] == '.' || text[e] == '-')) {
-                ++e;
-            }
-            // The greedy domain: the last '.' with a character before it and
-            // two or more letters after it.
-            for (std::size_t k = e; k-- > d + 1;) {
-                if (text[k] != '.') {
-                    continue;
-                }
-                std::size_t n = k + 1;
-                while (n < e && is_alpha(text[n])) {
-                    ++n;
-                }
-                if (n - (k + 1) >= 2) {
-                    match_end = n;
-                    break;
-                }
-            }
-        }
-        if (match_end > 0) {
+        std::size_t local_end = i;
+        const std::size_t end = email_at(text, i, local_end);
+        if (end != std::string::npos) {
             out += "[email]";
-            i = match_end;
+            i = end;
         } else {
             // No start inside this run can match: the same '@' and domain.
-            out.append(text, i, j - i);
-            i = j;
+            out.append(text, i, local_end - i);
+            i = local_end;
         }
     }
     return out;
+}
+
+/// Glued emails (contract version 8), after the long runs: at the end of
+/// every "[email]", an address that starts right there becomes "[email]"
+/// too, as many times in a row as one is found. It starts only at an
+/// "[email]", so it is linear.
+std::string replace_glued_emails(const std::string& text) {
+    static const std::string placeholder = "[email]";
+    std::string out;
+    std::size_t copied = 0;
+    for (std::size_t at = text.find(placeholder); at != std::string::npos; at = text.find(placeholder, at)) {
+        std::size_t end = at + placeholder.size();
+        std::string glued;
+        for (;;) {
+            std::size_t local_end = end;
+            const std::size_t next = email_at(text, end, local_end);
+            if (next == std::string::npos) {
+                break;
+            }
+            glued += placeholder;
+            end = next;
+        }
+        if (!glued.empty()) {
+            out.append(text, copied, at - copied);
+            out += placeholder + glued;
+            copied = end;
+        }
+        at = end;
+    }
+    if (copied == 0) {
+        return text;
+    }
+    out.append(text, copied, std::string::npos);
+    return out;
+}
+
+} // namespace
+
+namespace {
+
+/// One linear pass: at each index, match returns the end of a match (and
+/// fills the replacement) or 0; on a miss it may set resume past the index
+/// when no match can start before it.
+template <typename Fn>
+std::string scan_pass(const std::string& s, Fn match) {
+    std::string out;
+    out.reserve(s.size());
+    std::size_t i = 0;
+    while (i < s.size()) {
+        std::string replacement;
+        std::size_t resume = 0;
+        const std::size_t end = match(i, replacement, resume);
+        if (end > i) {
+            out += replacement;
+            i = end;
+        } else if (resume > i + 1) {
+            out.append(s, i, resume - i);
+            i = resume;
+        } else {
+            out.push_back(s[i++]);
+        }
+    }
+    return out;
+}
+
+bool is_word_byte(char c) {
+    return is_alnum(c) || c == '_';
+}
+
+bool is_hex_byte(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+bool is_digit_byte(char c) {
+    return c >= '0' && c <= '9';
+}
+
+/// An ASCII \b before s[i], given that s[i] is a word character.
+bool boundary_before(const std::string& s, std::size_t i) {
+    return i == 0 || !is_word_byte(s[i - 1]);
+}
+
+/// An ASCII \b at i, given that s[i - 1] is a word character.
+bool boundary_at(const std::string& s, std::size_t i) {
+    return i >= s.size() || !is_word_byte(s[i]);
+}
+
+/// ASCII case-insensitive literal at i (lit is lower case).
+bool at_fold(const std::string& s, std::size_t i, const char* lit) {
+    for (std::size_t k = 0; lit[k] != 0; ++k) {
+        if (i + k >= s.size()) {
+            return false;
+        }
+        char c = s[i + k];
+        c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        if (c != lit[k]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Bytes of pred from i, at most limit counted.
+template <typename Pred>
+std::size_t run_of(const std::string& s, std::size_t i, Pred pred, std::size_t limit) {
+    std::size_t n = 0;
+    while (i + n < s.size() && n < limit && pred(s[i + n])) {
+        ++n;
+    }
+    return n;
+}
+
+/// \bgt_[A-Za-z0-9_]+ becomes [token].
+std::string replace_gt_keys(const std::string& s) {
+    return scan_pass(s, [&s](std::size_t i, std::string& rep, std::size_t&) -> std::size_t {
+        if (s.compare(i, 3, "gt_") != 0 || !boundary_before(s, i)) {
+            return 0;
+        }
+        std::size_t j = i + 3;
+        while (j < s.size() && is_word_byte(s[j])) {
+            ++j;
+        }
+        if (j == i + 3) {
+            return 0;
+        }
+        rep = "[token]";
+        return j;
+    });
+}
+
+/// A home folder name byte: anything but a separator, a quote, <, >, ':' or
+/// a line break (contract 5: spaces included, a name can be Jo Ann).
+bool is_home_name_byte(char c) {
+    return c != '/' && c != '\\' && c != '\'' && c != '"' && c != '<' && c != '>' && c != ':' && c != '\r' &&
+           c != '\n';
+}
+
+/// [A-Za-z]:[\\/](Users|Documents and Settings)[\\/]<name> becomes ~ (ASCII
+/// case-insensitive, no \b before the drive letter: 1C:\Users\ann too).
+std::string replace_windows_homes(const std::string& s) {
+    return scan_pass(s, [&s](std::size_t i, std::string& rep, std::size_t&) -> std::size_t {
+        if (!is_alpha(s[i]) || i + 2 >= s.size() || s[i + 1] != ':' || (s[i + 2] != '\\' && s[i + 2] != '/')) {
+            return 0;
+        }
+        std::size_t j = i + 3;
+        if (at_fold(s, j, "users")) {
+            j += 5;
+        } else if (at_fold(s, j, "documents and settings")) {
+            j += 22;
+        } else {
+            return 0;
+        }
+        if (j >= s.size() || (s[j] != '\\' && s[j] != '/')) {
+            return 0;
+        }
+        ++j; // the name may be empty (C:\Users\/x)
+        while (j < s.size() && is_home_name_byte(s[j])) {
+            ++j;
+        }
+        rep = "~";
+        return j;
+    });
+}
+
+/// /(Users|home)/<name> becomes ~ (case-sensitive, as on the server).
+std::string replace_unix_homes(const std::string& s) {
+    return scan_pass(s, [&s](std::size_t i, std::string& rep, std::size_t&) -> std::size_t {
+        std::size_t j;
+        if (s.compare(i, 7, "/Users/") == 0) {
+            j = i + 7;
+        } else if (s.compare(i, 6, "/home/") == 0) {
+            j = i + 6;
+        } else {
+            return 0;
+        }
+        while (j < s.size() && is_home_name_byte(s[j])) {
+            ++j;
+        }
+        rep = "~";
+        return j;
+    });
+}
+
+/// \b(\d{1,3}\.){3}\d{1,3}\b becomes [ip] (ASCII \b and digits).
+std::string replace_ipv4(const std::string& s) {
+    return scan_pass(s, [&s](std::size_t i, std::string& rep, std::size_t&) -> std::size_t {
+        if (!is_digit_byte(s[i]) || !boundary_before(s, i)) {
+            return 0;
+        }
+        std::size_t j = i;
+        for (int group = 0; group < 4; ++group) {
+            const std::size_t n = run_of(s, j, is_digit_byte, 4);
+            if (n < 1 || n > 3) {
+                return 0;
+            }
+            j += n;
+            if (group < 3) {
+                if (j >= s.size() || s[j] != '.') {
+                    return 0;
+                }
+                ++j;
+            }
+        }
+        if (!boundary_at(s, j)) {
+            return 0;
+        }
+        rep = "[ip]";
+        return j;
+    });
+}
+
+/// \b([0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b becomes [ip], digit or not
+/// (contract version 8): eight groups are an address.
+std::string replace_ipv6_full(const std::string& s) {
+    return scan_pass(s, [&s](std::size_t i, std::string& rep, std::size_t&) -> std::size_t {
+        if (!is_hex_byte(s[i]) || !boundary_before(s, i)) {
+            return 0;
+        }
+        std::size_t j = i;
+        for (int group = 0; group < 8; ++group) {
+            const std::size_t n = run_of(s, j, is_hex_byte, 5);
+            if (n < 1 || n > 4) {
+                return 0;
+            }
+            j += n;
+            if (group < 7) {
+                if (j >= s.size() || s[j] != ':') {
+                    return 0;
+                }
+                ++j;
+            }
+        }
+        if (!boundary_at(s, j)) {
+            return 0;
+        }
+        rep = "[ip]";
+        return j;
+    });
+}
+
+/// (\b h(:h){0,6})? :: (h(:h){0,6}\b)? becomes [ip] only when the match has
+/// a digit; a match without one is kept as it is (Face::Add). The same
+/// matches as the server's expression, each start bounded: linear.
+std::string replace_ipv6_short(const std::string& s) {
+    return scan_pass(s, [&s](std::size_t i, std::string& rep, std::size_t&) -> std::size_t {
+        std::size_t j = i;
+        if (is_hex_byte(s[i]) && boundary_before(s, i)) {
+            std::size_t k = i;
+            for (int groups = 0; groups < 7;) {
+                const std::size_t n = run_of(s, k, is_hex_byte, 5);
+                if (n < 1 || n > 4) {
+                    break;
+                }
+                k += n;
+                ++groups;
+                if (s.compare(k, 2, "::") == 0) {
+                    j = k;
+                    break;
+                }
+                if (k < s.size() && s[k] == ':' && groups < 7) {
+                    ++k;
+                    continue;
+                }
+                break;
+            }
+        }
+        if (s.compare(j, 2, "::") != 0) {
+            return 0;
+        }
+        j += 2;
+        // The right part: the longest prefix of whole groups that ends on a
+        // word boundary.
+        std::size_t end = j;
+        std::size_t k = j;
+        for (int group = 0; group < 7; ++group) {
+            const std::size_t n = run_of(s, k, is_hex_byte, 5);
+            if (n < 1 || n > 4) {
+                break;
+            }
+            k += n;
+            if (boundary_at(s, k)) {
+                end = k;
+            }
+            if (group < 6 && k + 1 < s.size() && s[k] == ':' && is_hex_byte(s[k + 1])) {
+                ++k;
+                continue;
+            }
+            break;
+        }
+        const std::string text = s.substr(i, end - i);
+        rep = has_digit(text) ? std::string("[ip]") : text;
+        return end;
+    });
 }
 
 } // namespace
@@ -364,61 +951,53 @@ std::string scrub(const std::string& input) {
     if (input.empty()) {
         return input;
     }
-    static const regex bearer(R"(\bBearer\s+[A-Za-z0-9\-._~+/]+=*)", ECMAScript | icase);
-    static const regex jwt(R"(\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)");
-    static const regex gt_key(R"(\bgt_[A-Za-z0-9_]+)");
-    // A home folder is the whole segment up to the next slash, quote, <, >,
-    // ':' or end of line, spaces included (contract 5): a name can be Jo Ann.
-    static const regex home_windows(
-        R"([A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^/\\'"<>:\r\n]*)", ECMAScript | icase);
-    static const regex home_unix(R"(/(?:Users|home)/[^/\\'"<>:\r\n]*)");
-    static const regex ipv4(R"(\b(?:\d{1,3}\.){3}\d{1,3}\b)");
-    static const regex ipv6_full(R"(\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b)", ECMAScript | icase);
-    static const regex ipv6_short(
-        R"((?:\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}\b)?)",
-        ECMAScript | icase);
-
-    // std::regex has no lookbehind, so a rule that starts with a repeated
-    // class rescans a long run from every position (quadratic). Each rule
-    // runs only when the text holds the character it cannot match without,
-    // which changes no output and keeps one long word-shaped run cheap.
+    // Every rule is a hand-written linear scan (contract version 8), never
+    // std::regex, which backtracks and, in libstdc++, recurses once per
+    // repeated character. Each rule runs only when the text holds the
+    // character it cannot match without, which changes no output.
     const auto has = [](const std::string& text, const char* needle) {
         return text.find(needle) != std::string::npos;
     };
-    std::string out = has(input, "://") ? std::regex_replace(input, url_query(), "$1$2") : input;
+    std::string out = has(input, "://") ? replace_urls(input) : input;
     std::string folded = out;
     for (char& c : folded) {
         c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
     }
     if (has(folded, "bearer")) {
-        out = std::regex_replace(out, bearer, "[token]");
+        out = replace_bearer(out);
     }
     if (has(out, "eyJ")) {
-        out = std::regex_replace(out, jwt, "[token]");
+        out = replace_jwts(out);
     }
     if (has(out, "gt_")) {
-        out = std::regex_replace(out, gt_key, "[token]");
+        out = replace_gt_keys(out);
     }
     if (has(out, "@")) {
         out = replace_emails(out);
     }
     if (has(out, ":")) {
-        out = std::regex_replace(out, home_windows, "~");
+        out = replace_windows_homes(out);
     }
     if (has(out, "/")) {
-        out = std::regex_replace(out, home_unix, "~");
+        out = replace_unix_homes(out);
     }
     if (has(out, ".")) {
-        out = std::regex_replace(out, ipv4, "[ip]");
+        out = replace_ipv4(out);
     }
     if (has(out, ":")) {
-        out = std::regex_replace(out, ipv6_full, "[ip]");
-        out = replace_each(out, ipv6_short, [](const std::smatch& m) {
-            const std::string text = m.str(0);
-            return has_digit(text) ? std::string("[ip]") : text;
-        });
+        out = replace_ipv6_full(out);
+        out = replace_ipv6_short(out);
     }
-    return scrub_long_runs(out);
+    out = scrub_long_runs(out);
+    if (has(out, "[email]")) {
+        out = replace_glued_emails(out);
+    }
+    // After the long runs (contract version 8 revision 3), so it can never
+    // start inside a run and keep a secret's head.
+    if (has(out, "[ip]")) {
+        out = replace_ipv6_mapped(out);
+    }
+    return has(out, "://") ? replace_urls_last(out) : out;
 }
 
 std::string scrub_field(const std::string& text, std::size_t limit) {

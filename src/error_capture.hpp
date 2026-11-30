@@ -39,16 +39,17 @@ std::string cut_chars(const std::string& text, std::size_t max_chars);
 
 /// The contract's scrub, in the server's order: a URL loses its query,
 /// fragment and user:password@; Bearer tokens, JWT-shaped strings and gt_
-/// keys become [token]; emails [email]; home directories ~; IPv4 and IPv6
-/// (with a digit) [ip]; a run of 32 or more characters from [A-Za-z0-9+/=_-]
-/// [token], unless it is a code name in a call or member place or a path
-/// with a leading '/' or a real extension, made of words (contract version
-/// 7, docs/errors/scrub-vectors.json). Idempotent.
+/// keys become [token]; emails [email]; home directories ~; IPv4, full IPv6
+/// and short IPv6 with a digit [ip]; a run of 32 or more characters from
+/// [A-Za-z0-9+/=_-] [token], unless it is a code name in a call or member
+/// place or a path with a leading '/' or a real extension, made of words;
+/// then glued emails, IPv4-mapped IPv6 and the last URL passes (contract
+/// version 8, docs/errors/scrub-vectors.json). Every rule is linear.
 std::string scrub(const std::string& text);
 
 /// The contract's bounded scrub for one field: cut to 4 times limit
-/// characters, scrub, then cut to limit. Some rules are quadratic in the
-/// input, so a huge log line never costs more than a bounded scrub.
+/// characters, scrub, then cut to limit, so a huge log line never costs more
+/// than a bounded scrub.
 std::string scrub_field(const std::string& text, std::size_t limit);
 
 /// The message with its variable parts replaced (UUIDs, URLs, quoted text,

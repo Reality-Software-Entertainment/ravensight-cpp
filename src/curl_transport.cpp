@@ -113,6 +113,8 @@ Response CurlTransport::send(const Request& request) {
     const long timeout_ms = (std::max)(1L, static_cast<long>(timeout * 1000.0));
     curl_easy_setopt(handle, CURLOPT_TIMEOUT_MS, timeout_ms);
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT_MS, timeout_ms);
+    // Never follow a redirect: a 3xx comes back as the response, and the
+    // Client treats it as a failure (on a screenshot upload, upload_failed).
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, &write_callback);
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &capture);
