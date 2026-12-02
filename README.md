@@ -688,11 +688,15 @@ include/ravensight/
   curl_transport.hpp   the built in libcurl transport
   json.hpp             small JSON writer and reader
   error_capture.hpp    LogLevel, ravensight::log and log_sink
+  playtest_control.hpp PlaytestControl: the playtest pause hook
   version.hpp          RAVENSIGHT_VERSION
 src/
   storage.hpp/.cpp     storage directory, files, SHA-256, random bytes
   error_capture.hpp/.cpp  scrub, caps, trail, crash records, terminate and
                        signal hooks
+  playtest_core.hpp    the pause hook's rules: control string, handshake,
+                       time core, line protocol (no sockets)
+  playtest_control.cpp the pause hook's non-blocking loopback socket
 ```
 
 `Queue` makes every batching, backoff and retry decision as a pure function
@@ -990,6 +994,59 @@ With a token the client:
 
 A token without a run id never runs as a real player: the client stops for
 the run with `session_failed` and logs once.
+
+### Pause hook (time control between decisions)
+
+A playtester's model takes a while to decide, and a live game keeps running
+meanwhile. The pause hook lets the playtest runner stop the game's clock
+between decisions, slow it down, or run it for an exact stretch of game time.
+
+Plain C++ has no engine clock the SDK could stop, so it does not pause your
+game by itself. It hands your game the scale to run at, and your game applies
+it. Create one `ravensight::PlaytestControl` at startup, register a handler
+before the first `tick`, call `tick` once a frame and multiply your
+simulation's delta time by `time_scale()`:
+
+```cpp
+#include <ravensight/playtest_control.hpp>
+
+ravensight::PlaytestControl playtest;   // off unless the runner launched the game
+double game_speed = 1.0;
+playtest.set_time_handler([&](double scale) {
+    game_speed = scale;   // 0 paused, 0 < scale <= 1 slowed or normal
+    return true;          // false refuses the change
+}, /* unscaled_time_stops = */ false);
+
+while (running) {
+    double real_ms = frame_milliseconds();
+    playtest.tick(real_ms);              // never blocks
+    update(real_ms * game_speed);        // or real_ms * playtest.time_scale()
+    render();
+}
+```
+
+* **A game that does not register a handler is not paused.** Its hello tells
+  the runner it cannot be paused (no capabilities), and the run plays it in
+  real time exactly as before. `time_scale()` still works for a game that
+  only reads it, but only the handler says the game applies it.
+* Pass `true` for `unscaled_time_stops` only when nothing driven by real
+  time (UI animation, timers on the wall clock) moves while the scale is 0.
+  The run's report states it.
+* It starts only when `RAVENSIGHT_PLAYTEST_CONTROL`,
+  `RAVENSIGHT_PLAYTEST_TOKEN` and `RAVENSIGHT_PLAYTEST_RUN_ID` are all set
+  (the runner sets them when it launches the game), on Windows, macOS or
+  Linux. A player's build never has them, so it never opens a socket. The
+  command line does not turn it on. Switch it off with
+  `PlaytestControlOptions::playtest_control = false`.
+* It needs no ingest key and sends nothing to Ravensight. It connects only
+  to the runner on `127.0.0.1`, and both sides prove they hold the launch's
+  secret before any command is obeyed; the secret itself never crosses the
+  socket and is never logged.
+* A pause always ends: with no word from the runner for the pause's time
+  limit (30 seconds by default), and at once if the runner goes away, the
+  game gets its own speed back. The handler is called with the new scale.
+* Not thread safe: construct it, register the handler and call `tick` on
+  the game thread.
 
 ## License
 

@@ -1,0 +1,84 @@
+// Copyright 2026 Reality Software Entertainment. MIT licensed.
+//
+// The playtest pause hook: lets the Ravensight playtest runner freeze, slow
+// down or step the game's clock between the playtester's decisions.
+//
+// Plain C++ has no engine clock to stop, so this class does not pause
+// anything by itself. It answers the runner and hands the game a scale to run
+// at (time_scale(): 0 paused, 0 < s <= 1 slowed or normal). A game that
+// registers a handler with set_time_handler() says so in its hello and the
+// runner pauses it between decisions; a game that does not register one is
+// not paused, and the runner plays it in real time exactly as before.
+//
+// Off unless the runner launched the game: it starts only when
+// RAVENSIGHT_PLAYTEST_CONTROL, RAVENSIGHT_PLAYTEST_TOKEN and
+// RAVENSIGHT_PLAYTEST_RUN_ID are all set (checked once, at construction) on
+// Windows, macOS or Linux. It needs no ingest key and sends nothing to the
+// Ravensight API. Contract: docs/playtest/PAUSE_HOOK_CONTRACT.md in the
+// platform repository.
+
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace ravensight {
+
+struct PlaytestControlOptions {
+    /// Set to false to switch the hook off even during a playtest run.
+    bool playtest_control = true;
+    /// Shown in the hello as the engine, for the run's report (for example
+    /// "my engine 2.1"). Never sent anywhere else.
+    std::string engine = "C++";
+};
+
+class PlaytestControl {
+public:
+    /// Checks the environment once. Not active: every method is a no-op and
+    /// time_scale() is always 1.
+    explicit PlaytestControl(const PlaytestControlOptions& options = {});
+    ~PlaytestControl();
+    PlaytestControl(const PlaytestControl&) = delete;
+    PlaytestControl& operator=(const PlaytestControl&) = delete;
+
+    /// The game's handler: called with the scale to run at (0 paused) each
+    /// time it changes; return true once applied, false to refuse. Register
+    /// it right after construction, before the first tick(): the hello is
+    /// sent on the first tick that connects, and only a game with a handler
+    /// says it can be paused. unscaled_time_stops: true when nothing driven
+    /// by real time moves while the game is paused.
+    void set_time_handler(std::function<bool(double)> handler, bool unscaled_time_stops = false);
+
+    /// Call once a frame on the game thread with the real milliseconds since
+    /// the last frame. scaled_ms is the game time the frame ran, when the
+    /// game knows it; by default real_ms times time_scale(). Never blocks.
+    void tick(double real_ms, double scaled_ms = -1.0);
+
+    /// The scale the game should run at this frame: 0 paused, else the
+    /// running scale (1 unless the runner asked for slow motion).
+    double time_scale() const;
+
+    /// True when the environment turned the hook on for this launch.
+    bool active() const;
+    /// True once both sides proved they hold the launch's secret.
+    bool authenticated() const;
+    /// True once the channel ended for good (the game runs at its own scale).
+    bool closed() const;
+
+    /// Ends the channel and gives the game its own clock back.
+    void close();
+
+    /// Exposed for tests and engines that read their own environment.
+    /// Whether the variables in env (and the platform) turn the hook on.
+    static bool should_activate(const std::function<std::string(const char*)>& env,
+                                const std::string& platform, bool switched_off);
+    /// "desktop" on Windows, macOS and Linux, else "other".
+    static const char* platform();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace ravensight

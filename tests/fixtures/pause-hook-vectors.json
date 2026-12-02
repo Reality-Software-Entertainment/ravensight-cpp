@@ -1,0 +1,1439 @@
+{
+  "version": 1,
+  "about": "Conformance vectors for the playtest pause hook. Contract: docs/playtest/PAUSE_HOOK_CONTRACT.md. Copies in every SDK and the CLI stay byte identical.",
+  "limits": {
+    "protocol": 1,
+    "max_line_bytes": 65536,
+    "connect_attempts": 40,
+    "connect_interval_ms": 250,
+    "hello_deadline_ms": 5000,
+    "timeout_ms_default": 30000,
+    "timeout_ms_min": 1000,
+    "timeout_ms_max": 300000,
+    "advance_ms_min": 1,
+    "advance_ms_max": 10000,
+    "advance_guard_extra_ms": 5000,
+    "keepalive_ms": 10000,
+    "settle_ms_default": 500
+  },
+  "control_strings": [
+    {
+      "value": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": true,
+      "port": 47123,
+      "nonce": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    {
+      "value": "tcp://127.0.0.1:1/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "valid": true,
+      "port": 1,
+      "nonce": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "value": "tcp://127.0.0.1:65535/0000000000000000000000000000000000000000000000000000000000000000",
+      "valid": true,
+      "port": 65535,
+      "nonce": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "value": "",
+      "valid": false
+    },
+    {
+      "value": "tcp://127.0.0.1:65536/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://127.0.0.1:0/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://127.0.0.1:080/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://localhost:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://10.0.0.5:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://[::1]:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://127.0.0.1:47123/0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://127.0.0.1:47123/0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0",
+      "valid": false
+    },
+    {
+      "value": " tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n",
+      "valid": false
+    },
+    {
+      "value": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef?x=1",
+      "valid": false
+    },
+    {
+      "value": "pipe://ravensight-0123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    },
+    {
+      "value": "http://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": false
+    }
+  ],
+  "activation": [
+    {
+      "name": "all set on desktop",
+      "env": {
+        "RAVENSIGHT_PLAYTEST_CONTROL": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "RAVENSIGHT_PLAYTEST_TOKEN": "pt_x",
+        "RAVENSIGHT_PLAYTEST_RUN_ID": "run_1"
+      },
+      "platform": "desktop",
+      "switched_off": false,
+      "active": true
+    },
+    {
+      "name": "no control string",
+      "env": {
+        "RAVENSIGHT_PLAYTEST_TOKEN": "pt_x",
+        "RAVENSIGHT_PLAYTEST_RUN_ID": "run_1"
+      },
+      "platform": "desktop",
+      "switched_off": false,
+      "active": false
+    },
+    {
+      "name": "no token",
+      "env": {
+        "RAVENSIGHT_PLAYTEST_CONTROL": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "RAVENSIGHT_PLAYTEST_RUN_ID": "run_1"
+      },
+      "platform": "desktop",
+      "switched_off": false,
+      "active": false
+    },
+    {
+      "name": "no run id",
+      "env": {
+        "RAVENSIGHT_PLAYTEST_CONTROL": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "RAVENSIGHT_PLAYTEST_TOKEN": "pt_x"
+      },
+      "platform": "desktop",
+      "switched_off": false,
+      "active": false
+    },
+    {
+      "name": "invalid control string",
+      "env": {
+        "RAVENSIGHT_PLAYTEST_CONTROL": "tcp://localhost:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "RAVENSIGHT_PLAYTEST_TOKEN": "pt_x",
+        "RAVENSIGHT_PLAYTEST_RUN_ID": "run_1"
+      },
+      "platform": "desktop",
+      "switched_off": false,
+      "active": false
+    },
+    {
+      "name": "switched off by the game",
+      "env": {
+        "RAVENSIGHT_PLAYTEST_CONTROL": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "RAVENSIGHT_PLAYTEST_TOKEN": "pt_x",
+        "RAVENSIGHT_PLAYTEST_RUN_ID": "run_1"
+      },
+      "platform": "desktop",
+      "switched_off": true,
+      "active": false
+    },
+    {
+      "name": "web build",
+      "env": {
+        "RAVENSIGHT_PLAYTEST_CONTROL": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "RAVENSIGHT_PLAYTEST_TOKEN": "pt_x",
+        "RAVENSIGHT_PLAYTEST_RUN_ID": "run_1"
+      },
+      "platform": "web",
+      "switched_off": false,
+      "active": false
+    },
+    {
+      "name": "mobile build",
+      "env": {
+        "RAVENSIGHT_PLAYTEST_CONTROL": "tcp://127.0.0.1:47123/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "RAVENSIGHT_PLAYTEST_TOKEN": "pt_x",
+        "RAVENSIGHT_PLAYTEST_RUN_ID": "run_1"
+      },
+      "platform": "mobile",
+      "switched_off": false,
+      "active": false
+    }
+  ],
+  "requests": [
+    {
+      "name": "pause from running",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "pause"
+      },
+      "expect": {
+        "result": {
+          "paused": true,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "pause with timeout",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "pause",
+        "params": {
+          "timeout_ms": 1000
+        }
+      },
+      "expect": {
+        "result": {
+          "paused": true,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "pause timeout too small",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "pause",
+        "params": {
+          "timeout_ms": 999
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "pause timeout too large",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "pause",
+        "params": {
+          "timeout_ms": 300001
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "pause timeout not an integer",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "pause",
+        "params": {
+          "timeout_ms": 1500.5
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "pause timeout a string",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "pause",
+        "params": {
+          "timeout_ms": "2000"
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "pause twice is a keep-alive",
+      "start": "paused",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "pause"
+      },
+      "expect": {
+        "result": {
+          "paused": true,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "resume",
+      "start": "paused",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "resume"
+      },
+      "expect": {
+        "result": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "resume when running",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "resume"
+      },
+      "expect": {
+        "result": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "time_scale quarter",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "time_scale",
+        "params": {
+          "scale": 0.25
+        }
+      },
+      "expect": {
+        "result": {
+          "paused": false,
+          "scale": 0.25
+        }
+      }
+    },
+    {
+      "name": "time_scale while paused is stored",
+      "start": "paused",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "time_scale",
+        "params": {
+          "scale": 0.5
+        }
+      },
+      "expect": {
+        "result": {
+          "paused": true,
+          "scale": 0.5
+        }
+      }
+    },
+    {
+      "name": "time_scale one",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "time_scale",
+        "params": {
+          "scale": 1
+        }
+      },
+      "expect": {
+        "result": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "time_scale zero refused",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "time_scale",
+        "params": {
+          "scale": 0
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "time_scale negative refused",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "time_scale",
+        "params": {
+          "scale": -0.5
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "time_scale above one refused",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "time_scale",
+        "params": {
+          "scale": 1.5
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "time_scale missing",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "time_scale",
+        "params": {}
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "time_scale a string",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "time_scale",
+        "params": {
+          "scale": "0.5"
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "advance zero refused",
+      "start": "paused",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "advance",
+        "params": {
+          "ms": 0
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": true,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "advance too long refused",
+      "start": "paused",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "advance",
+        "params": {
+          "ms": 10001
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": true,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "advance missing ms",
+      "start": "paused",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "advance"
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": true,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "advance bad timeout",
+      "start": "paused",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "advance",
+        "params": {
+          "ms": 100,
+          "timeout_ms": 10
+        }
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": true,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "state",
+      "start": "paused",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "state"
+      },
+      "expect": {
+        "result": {
+          "paused": true,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "checkpoint is reserved",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "checkpoint"
+      },
+      "expect": {
+        "error": -32601,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "start is reserved",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "start",
+        "params": {
+          "spec": "{}"
+        }
+      },
+      "expect": {
+        "error": -32601,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "unknown method",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "quit"
+      },
+      "expect": {
+        "error": -32601,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "hello after the handshake",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "hello"
+      },
+      "expect": {
+        "error": -32601,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "no id",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "method": "pause"
+      },
+      "expect": {
+        "error": -32600,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "string id",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "1",
+        "method": "pause"
+      },
+      "expect": {
+        "error": -32600,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "no method",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1
+      },
+      "expect": {
+        "error": -32600,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "name": "params not an object",
+      "start": "running",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "pause",
+        "params": [
+          1000
+        ]
+      },
+      "expect": {
+        "error": -32602,
+        "after": {
+          "paused": false,
+          "scale": 1
+        }
+      }
+    }
+  ],
+  "sessions": [
+    {
+      "name": "pause stops the clock, resume restarts it",
+      "steps": [
+        {
+          "frame": {
+            "real_ms": 100
+          }
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "clock_ms": 100
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "pause"
+          },
+          "expect": {
+            "result": {
+              "paused": true,
+              "clock_ms": 100
+            }
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 1000
+          }
+        },
+        {
+          "expect_state": {
+            "paused": true,
+            "clock_ms": 100
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "resume"
+          },
+          "expect": {
+            "result": {
+              "paused": false,
+              "clock_ms": 100
+            }
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 50
+          }
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "clock_ms": 150
+          }
+        }
+      ]
+    },
+    {
+      "name": "the watchdog resumes a forgotten pause",
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "pause",
+            "params": {
+              "timeout_ms": 1000
+            }
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 999
+          }
+        },
+        {
+          "expect_state": {
+            "paused": true,
+            "clock_ms": 0
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 1
+          }
+        },
+        {
+          "expect_notification": {
+            "method": "auto_resumed",
+            "params": {
+              "reason": "timeout"
+            }
+          }
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "clock_ms": 0
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 20
+          }
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "clock_ms": 20
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repeated pause and a state request re-arm the watchdog",
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "pause",
+            "params": {
+              "timeout_ms": 1000
+            }
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 900
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "pause",
+            "params": {
+              "timeout_ms": 1000
+            }
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 900
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "state"
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 900
+          }
+        },
+        {
+          "expect_state": {
+            "paused": true,
+            "clock_ms": 0
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 100
+          }
+        },
+        {
+          "expect_notification": {
+            "method": "auto_resumed",
+            "params": {
+              "reason": "timeout"
+            }
+          }
+        },
+        {
+          "expect_state": {
+            "paused": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "advance runs exactly the asked game time, then pauses",
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "pause"
+          },
+          "expect": {
+            "result": {
+              "paused": true,
+              "clock_ms": 0
+            }
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "advance",
+            "params": {
+              "ms": 50
+            }
+          },
+          "expect": "deferred"
+        },
+        {
+          "expect_state": {
+            "paused": false
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 20
+          }
+        },
+        {
+          "expect_no_answer": true
+        },
+        {
+          "frame": {
+            "real_ms": 20
+          }
+        },
+        {
+          "expect_no_answer": true
+        },
+        {
+          "frame": {
+            "real_ms": 20
+          }
+        },
+        {
+          "expect_answer": {
+            "id": 2,
+            "result": {
+              "paused": true,
+              "clock_ms": 60,
+              "advanced_ms": 60
+            }
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 500
+          }
+        },
+        {
+          "expect_state": {
+            "paused": true,
+            "clock_ms": 60
+          }
+        }
+      ]
+    },
+    {
+      "name": "slow motion halves game time and advance waits for game time",
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "time_scale",
+            "params": {
+              "scale": 0.5
+            }
+          },
+          "expect": {
+            "result": {
+              "paused": false,
+              "scale": 0.5
+            }
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 100
+          }
+        },
+        {
+          "expect_state": {
+            "clock_ms": 50
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "advance",
+            "params": {
+              "ms": 100
+            }
+          },
+          "expect": "deferred"
+        },
+        {
+          "frame": {
+            "real_ms": 100
+          }
+        },
+        {
+          "expect_no_answer": true
+        },
+        {
+          "frame": {
+            "real_ms": 100
+          }
+        },
+        {
+          "expect_answer": {
+            "id": 2,
+            "result": {
+              "paused": true,
+              "scale": 0.5,
+              "clock_ms": 150,
+              "advanced_ms": 100
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a stalled advance is cut short by the real time guard",
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "advance",
+            "params": {
+              "ms": 100
+            }
+          },
+          "expect": "deferred"
+        },
+        {
+          "frame": {
+            "real_ms": 3000,
+            "scaled_ms": 0
+          }
+        },
+        {
+          "expect_no_answer": true
+        },
+        {
+          "frame": {
+            "real_ms": 2100,
+            "scaled_ms": 0
+          }
+        },
+        {
+          "expect_answer": {
+            "id": 1,
+            "result": {
+              "paused": true,
+              "clock_ms": 0,
+              "advanced_ms": 0,
+              "cut_short": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "losing the runner resumes the game at its own scale",
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "time_scale",
+            "params": {
+              "scale": 0.25
+            }
+          },
+          "expect": {
+            "result": {
+              "scale": 0.25
+            }
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "pause"
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "disconnect": true
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "scale": 1
+          }
+        },
+        {
+          "expect_engine_scale": 1
+        }
+      ]
+    },
+    {
+      "name": "the engine scale follows pause, slow motion and resume",
+      "steps": [
+        {
+          "expect_engine_scale": 1
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "pause"
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "expect_engine_scale": 0
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "time_scale",
+            "params": {
+              "scale": 0.5
+            }
+          },
+          "expect": {
+            "result": {
+              "paused": true,
+              "scale": 0.5
+            }
+          }
+        },
+        {
+          "expect_engine_scale": 0
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "resume"
+          },
+          "expect": {
+            "result": {
+              "paused": false,
+              "scale": 0.5
+            }
+          }
+        },
+        {
+          "expect_engine_scale": 0.5
+        }
+      ]
+    }
+  ],
+  "handshake": {
+    "about": "key = bytes of the 64 hex nonce; proof(label, challenge) = lower case hex HMAC-SHA256(key, label + '|' + challenge).",
+    "proofs": [
+      {
+        "nonce": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "label": "runner",
+        "challenge": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "proof": "2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25"
+      },
+      {
+        "nonce": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "label": "game",
+        "challenge": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "proof": "64603e194312fa16699cd54916f0297433cd05141f35a422ff96e1986d540de0"
+      },
+      {
+        "nonce": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "label": "runner",
+        "challenge": "0000000000000000000000000000000000000000000000000000000000000000",
+        "proof": "83be3738b707d2a2c2e02bedf6408537c59f2282c1bee48b9ddafbfd9cf5ae43"
+      },
+      {
+        "nonce": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "label": "game",
+        "challenge": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "proof": "0992ac52941f719dc48bc278d94e1eb9a52bcd169c3ff52377b43423194de0b3"
+      }
+    ],
+    "game": {
+      "nonce": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "run_id": "run_1",
+      "game_challenge": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "accept": {
+        "answer": {
+          "jsonrpc": "2.0",
+          "id": 0,
+          "result": {
+            "protocol": 1,
+            "runner_proof": "2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25",
+            "runner_challenge": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+          }
+        },
+        "game_proof": "64603e194312fa16699cd54916f0297433cd05141f35a422ff96e1986d540de0"
+      },
+      "rejects": [
+        {
+          "name": "wrong proof",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba20\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "proof in upper case",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"2C66C84A7D626F8ED57D732E6D1A1C0672C837EC679A355AEF71E0A2CB85BA25\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "proof over another challenge",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"1f774a7d69b6158330c0a1cb9c9ef0743dd58547eaf2adf37c125149dcf9aa4f\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "reflected game label",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"530fef438cc8dc1ff8f87efe8dbbeecb57fb3d3e4c537bee722b4933db9ed964\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "proof with the wrong key",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"7069293d488d1780986bf3f8184d27eb87caae9ee0356494691f8f1db60f60b1\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "short proof",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba2\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "proof not a string",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":12345,\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "no runner challenge",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25\"}}"
+        },
+        {
+          "name": "short runner challenge",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "upper case runner challenge",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25\",\"runner_challenge\":\"B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2\"}}"
+        },
+        {
+          "name": "runner challenge replays the game challenge",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":1,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25\",\"runner_challenge\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"}}"
+        },
+        {
+          "name": "protocol 2",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocol\":2,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "id 1",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocol\":1,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}}"
+        },
+        {
+          "name": "an error answer",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"error\":{\"code\":-1,\"message\":\"no\"}}"
+        },
+        {
+          "name": "result not an object",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":[{\"protocol\":1,\"runner_proof\":\"2c66c84a7d626f8ed57d732e6d1a1c0672c837ec679a355aef71e0a2cb85ba25\",\"runner_challenge\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"}]}"
+        },
+        {
+          "name": "the old unauthenticated ok",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"ok\":true,\"protocol\":1}}"
+        },
+        {
+          "name": "a command before verification",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"pause\"}"
+        },
+        {
+          "name": "a resume before verification",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resume\"}"
+        },
+        {
+          "name": "not JSON",
+          "line": "{not json"
+        },
+        {
+          "name": "an array",
+          "line": "[1,2,3]"
+        },
+        {
+          "name": "null",
+          "line": "null"
+        }
+      ]
+    },
+    "runner": {
+      "nonce": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "run_id": "run_1",
+      "about": "Each case connects fresh, sends hello (params merged over a valid hello with a fresh game_challenge unless given), then 'second' if present. {{good}} is the valid game_proof for the runner_challenge received, {{reflect}} the runner_proof received back as game_proof. The runner must close without authenticating.",
+      "rejects": [
+        {
+          "name": "hello with the raw nonce instead of a challenge",
+          "hello": {
+            "game_challenge": null,
+            "nonce": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        },
+        {
+          "name": "short game challenge",
+          "hello": {
+            "game_challenge": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+          }
+        },
+        {
+          "name": "upper case game challenge",
+          "hello": {
+            "game_challenge": "A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1"
+          }
+        },
+        {
+          "name": "wrong run id",
+          "hello": {
+            "run_id": "run_2"
+          }
+        },
+        {
+          "name": "protocol 2",
+          "hello": {
+            "protocol": 2
+          }
+        },
+        {
+          "name": "hello with id 1",
+          "hello_line": {
+            "id": 1
+          }
+        },
+        {
+          "name": "a command instead of hello",
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"pause\"}"
+        },
+        {
+          "name": "not JSON",
+          "raw": "{not json"
+        },
+        {
+          "name": "wrong game proof",
+          "second": {
+            "jsonrpc": "2.0",
+            "method": "hello_proof",
+            "params": {
+              "game_proof": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          }
+        },
+        {
+          "name": "game proof reflected from the runner",
+          "second": {
+            "jsonrpc": "2.0",
+            "method": "hello_proof",
+            "params": {
+              "game_proof": "{{reflect}}"
+            }
+          }
+        },
+        {
+          "name": "game proof in upper case",
+          "second": {
+            "jsonrpc": "2.0",
+            "method": "hello_proof",
+            "params": {
+              "game_proof": "{{good_upper}}"
+            }
+          }
+        },
+        {
+          "name": "a request instead of the proof",
+          "second": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "state"
+          }
+        },
+        {
+          "name": "garbage instead of the proof",
+          "second": "éé garbage"
+        },
+        {
+          "name": "replayed game challenge",
+          "replay": true
+        }
+      ]
+    }
+  }
+}

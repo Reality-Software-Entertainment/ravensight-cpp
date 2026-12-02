@@ -26,6 +26,7 @@ add_library(ravensight
     src/health.cpp
     src/identify.cpp
     src/json.cpp
+    src/playtest_control.cpp
     src/queue.cpp
     src/storage.cpp
     src/transport.cpp
@@ -63,6 +64,8 @@ if(WIN32)
     target_link_libraries(ravensight PRIVATE bcrypt)
     # windows.h (pulled in by curl.h and bcrypt.h) must not define min/max.
     target_compile_definitions(ravensight PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    # Winsock, for the playtest pause hook's loopback socket.
+    target_link_libraries(ravensight PRIVATE ws2_32)
 endif()
 
 if(MSVC)
@@ -91,7 +94,8 @@ if(RAVENSIGHT_BUILD_TESTS)
         tests/identify_tests.cpp
         tests/campaign_link_tests.cpp
         tests/upload_host_tests.cpp
-        tests/position_tests.cpp)
+        tests/position_tests.cpp
+        tests/playtest_control_tests.cpp)
     target_link_libraries(ravensight_tests PRIVATE ravensight::ravensight)
     target_include_directories(ravensight_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_compile_definitions(ravensight_tests PRIVATE

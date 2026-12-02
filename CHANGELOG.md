@@ -2,6 +2,23 @@
 
 All notable changes to this library are documented here.
 
+## [Unreleased]
+
+### Added
+
+* The playtest pause hook: `ravensight::PlaytestControl`
+  (`<ravensight/playtest_control.hpp>`). During a playtest run it lets the
+  runner pause, slow down or step the game's clock between the playtester's
+  decisions. Plain C++ has no engine clock, so the game registers a handler
+  with `set_time_handler` and applies the scale it is given; a game without a
+  handler advertises no capabilities and is played in real time as before.
+  Off unless the runner's three playtest variables are set, desktop only,
+  loopback only, mutual HMAC-SHA256 handshake (the launch secret never
+  crosses the socket), and every pause times out and resumes on its own.
+  The core is a port of the Unreal plugin's engine-free core, checked
+  against the shared `pause-hook-vectors.json` and over a real loopback
+  socket.
+
 ## [0.7.0] - 2026-11-29
 
 Sampled positions for Level heatmaps.

@@ -1,0 +1,655 @@
+// Copyright 2026 Reality Software Entertainment. MIT licensed.
+//
+// The playtest pause hook, engine free (std C++17 only): the control string,
+// the mutual handshake, the time core and the line protocol. Ported from the
+// Unreal plugin's Private/RavensightPlaytestCore.h (same rules, same names);
+// the differences are the namespace, the SDK's own HMAC-SHA256 and random
+// source, and a hello that states its capabilities. playtest_control.cpp only
+// moves bytes over a loopback socket. Internal: not part of the public API.
+// Contract: docs/playtest/PAUSE_HOOK_CONTRACT.md in the platform repository.
+#pragma once
+
+#include "delivery.hpp"
+#include "storage.hpp"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ravensight {
+namespace playtest {
+
+constexpr int Protocol = 1;
+constexpr std::size_t MaxLineBytes = 65536;
+constexpr int ConnectAttempts = 40;
+constexpr int ConnectIntervalMs = 250;
+
+// --- A small strict JSON value -------------------------------------------------
+
+struct Json {
+	enum class Kind { Null, Bool, Number, String, Array, Object } K = Kind::Null;
+	bool B = false;
+	double N = 0;
+	std::string S;
+	std::vector<Json> A;
+	std::map<std::string, Json> O;
+
+	static Json Num(double V) { Json J; J.K = Kind::Number; J.N = V; return J; }
+	static Json Str(std::string V) { Json J; J.K = Kind::String; J.S = std::move(V); return J; }
+	static Json Boolean(bool V) { Json J; J.K = Kind::Bool; J.B = V; return J; }
+	static Json Obj() { Json J; J.K = Kind::Object; return J; }
+	static Json Arr() { Json J; J.K = Kind::Array; return J; }
+	bool IsObj() const { return K == Kind::Object; }
+	bool Has(const std::string& Key) const { return K == Kind::Object && O.count(Key) > 0; }
+	const Json* Get(const std::string& Key) const
+	{
+		if (K != Kind::Object) return nullptr;
+		auto It = O.find(Key);
+		return It == O.end() ? nullptr : &It->second;
+	}
+	Json& operator[](const std::string& Key) { K = Kind::Object; return O[Key]; }
+};
+
+namespace Detail {
+struct Parser {
+	const std::string& T;
+	std::size_t I = 0;
+	int Depth = 0;
+	bool Ok = true;
+	explicit Parser(const std::string& Text) : T(Text) {}
+	void Ws() { while (I < T.size() && (T[I] == ' ' || T[I] == '\t' || T[I] == '\r' || T[I] == '\n')) ++I; }
+	bool Lit(const char* L)
+	{
+		std::size_t N = std::char_traits<char>::length(L);
+		if (T.compare(I, N, L) != 0) return false;
+		I += N;
+		return true;
+	}
+	static void Utf8(std::string& Out, unsigned Cp)
+	{
+		if (Cp < 0x80) Out += char(Cp);
+		else if (Cp < 0x800) { Out += char(0xC0 | (Cp >> 6)); Out += char(0x80 | (Cp & 0x3F)); }
+		else if (Cp < 0x10000) { Out += char(0xE0 | (Cp >> 12)); Out += char(0x80 | ((Cp >> 6) & 0x3F)); Out += char(0x80 | (Cp & 0x3F)); }
+		else { Out += char(0xF0 | (Cp >> 18)); Out += char(0x80 | ((Cp >> 12) & 0x3F)); Out += char(0x80 | ((Cp >> 6) & 0x3F)); Out += char(0x80 | (Cp & 0x3F)); }
+	}
+	bool Hex4(unsigned& Out)
+	{
+		if (I + 4 > T.size()) return false;
+		Out = 0;
+		for (int K = 0; K < 4; ++K)
+		{
+			char C = T[I++];
+			Out <<= 4;
+			if (C >= '0' && C <= '9') Out |= unsigned(C - '0');
+			else if (C >= 'a' && C <= 'f') Out |= unsigned(C - 'a' + 10);
+			else if (C >= 'A' && C <= 'F') Out |= unsigned(C - 'A' + 10);
+			else return false;
+		}
+		return true;
+	}
+	bool Str(std::string& Out)
+	{
+		if (I >= T.size() || T[I] != '"') return false;
+		++I;
+		while (I < T.size())
+		{
+			unsigned char C = static_cast<unsigned char>(T[I++]);
+			if (C == '"') return true;
+			if (C < 0x20) return false;
+			if (C != '\\') { Out += char(C); continue; }
+			if (I >= T.size()) return false;
+			char E = T[I++];
+			switch (E)
+			{
+			case '"': Out += '"'; break;
+			case '\\': Out += '\\'; break;
+			case '/': Out += '/'; break;
+			case 'b': Out += '\b'; break;
+			case 'f': Out += '\f'; break;
+			case 'n': Out += '\n'; break;
+			case 'r': Out += '\r'; break;
+			case 't': Out += '\t'; break;
+			case 'u':
+			{
+				unsigned Cp = 0;
+				if (!Hex4(Cp)) return false;
+				if (Cp >= 0xD800 && Cp <= 0xDBFF)
+				{
+					unsigned Lo = 0;
+					if (!Lit("\\u") || !Hex4(Lo) || Lo < 0xDC00 || Lo > 0xDFFF) return false;
+					Cp = 0x10000 + ((Cp - 0xD800) << 10) + (Lo - 0xDC00);
+				}
+				else if (Cp >= 0xDC00 && Cp <= 0xDFFF) return false;
+				Utf8(Out, Cp);
+				break;
+			}
+			default: return false;
+			}
+		}
+		return false;
+	}
+	bool Value(Json& Out)
+	{
+		if (++Depth > 32) return false;
+		Ws();
+		if (I >= T.size()) return false;
+		char C = T[I];
+		bool R = true;
+		if (C == '{')
+		{
+			Out = Json::Obj();
+			++I; Ws();
+			if (I < T.size() && T[I] == '}') { ++I; }
+			else for (;;)
+			{
+				Ws();
+				std::string Key;
+				if (!Str(Key)) { R = false; break; }
+				Ws();
+				if (I >= T.size() || T[I] != ':') { R = false; break; }
+				++I;
+				Json V;
+				if (!Value(V)) { R = false; break; }
+				Out.O[Key] = std::move(V);
+				Ws();
+				if (I < T.size() && T[I] == ',') { ++I; continue; }
+				if (I < T.size() && T[I] == '}') { ++I; break; }
+				R = false; break;
+			}
+		}
+		else if (C == '[')
+		{
+			Out = Json::Arr();
+			++I; Ws();
+			if (I < T.size() && T[I] == ']') { ++I; }
+			else for (;;)
+			{
+				Json V;
+				if (!Value(V)) { R = false; break; }
+				Out.A.push_back(std::move(V));
+				Ws();
+				if (I < T.size() && T[I] == ',') { ++I; continue; }
+				if (I < T.size() && T[I] == ']') { ++I; break; }
+				R = false; break;
+			}
+		}
+		else if (C == '"') { Out = Json::Str(""); R = Str(Out.S); }
+		else if (Lit("true")) Out = Json::Boolean(true);
+		else if (Lit("false")) Out = Json::Boolean(false);
+		else if (Lit("null")) Out = Json();
+		else
+		{
+			std::size_t Start = I;
+			if (I < T.size() && T[I] == '-') ++I;
+			while (I < T.size() && ((T[I] >= '0' && T[I] <= '9') || T[I] == '.' || T[I] == 'e' || T[I] == 'E' || T[I] == '+' || T[I] == '-')) ++I;
+			if (I == Start) return false;
+			char* End = nullptr;
+			std::string Part = T.substr(Start, I - Start);
+			double V = std::strtod(Part.c_str(), &End);
+			if (End != Part.c_str() + Part.size() || !std::isfinite(V)) return false;
+			Out = Json::Num(V);
+		}
+		--Depth;
+		return R;
+	}
+};
+
+inline bool ValidUtf8(const std::string& S)
+{
+	std::size_t I = 0;
+	const std::size_t Size = S.size();
+	while (I < Size)
+	{
+		unsigned char C = static_cast<unsigned char>(S[I]);
+		std::size_t N;
+		if (C < 0x80) N = 0;
+		else if ((C >> 5) == 0x6) N = 1;
+		else if ((C >> 4) == 0xE) N = 2;
+		else if ((C >> 3) == 0x1E) N = 3;
+		else return false;
+		if (I + N >= Size && N > 0) return false;
+		for (std::size_t K = 1; K <= N; ++K)
+		{
+			if ((static_cast<unsigned char>(S[I + K]) >> 6) != 0x2) return false;
+		}
+		I += N + 1;
+	}
+	return true;
+}
+
+inline void Escape(std::string& Out, const std::string& S)
+{
+	Out += '"';
+	for (unsigned char C : S)
+	{
+		if (C == '"') Out += "\\\"";
+		else if (C == '\\') Out += "\\\\";
+		else if (C < 0x20) { char B[8]; std::snprintf(B, sizeof B, "\\u%04x", C); Out += B; }
+		else Out += char(C);
+	}
+	Out += '"';
+}
+} // namespace Detail
+
+/** Parses one JSON text; nullopt for anything malformed or not UTF-8. */
+inline std::optional<Json> ParseJson(const std::string& Text)
+{
+	if (!Detail::ValidUtf8(Text)) return std::nullopt;
+	Detail::Parser P(Text);
+	Json Out;
+	if (!P.Value(Out)) return std::nullopt;
+	P.Ws();
+	if (P.I != Text.size()) return std::nullopt;
+	return Out;
+}
+
+inline std::string WriteJson(const Json& J)
+{
+	std::string Out;
+	switch (J.K)
+	{
+	case Json::Kind::Null: Out = "null"; break;
+	case Json::Kind::Bool: Out = J.B ? "true" : "false"; break;
+	case Json::Kind::Number:
+	{
+		char B[40];
+		if (std::floor(J.N) == J.N && std::fabs(J.N) < 9e15) std::snprintf(B, sizeof B, "%lld", static_cast<long long>(J.N));
+		else std::snprintf(B, sizeof B, "%.17g", J.N);
+		Out = B;
+		break;
+	}
+	case Json::Kind::String: Detail::Escape(Out, J.S); break;
+	case Json::Kind::Array:
+		Out = "[";
+		for (std::size_t I = 0; I < J.A.size(); ++I) { if (I) Out += ','; Out += WriteJson(J.A[I]); }
+		Out += ']';
+		break;
+	case Json::Kind::Object:
+	{
+		Out = "{";
+		bool First = true;
+		for (const auto& Kv : J.O)
+		{
+			if (!First) Out += ',';
+			First = false;
+			Detail::Escape(Out, Kv.first);
+			Out += ':';
+			Out += WriteJson(Kv.second);
+		}
+		Out += '}';
+		break;
+	}
+	}
+	return Out;
+}
+
+/** An integral JSON number, else nullopt. */
+inline std::optional<long long> IntOf(const Json* J)
+{
+	if (!J || J->K != Json::Kind::Number || std::floor(J->N) != J->N || std::fabs(J->N) > 9e15) return std::nullopt;
+	return static_cast<long long>(J->N);
+}
+
+// --- Control string, activation, handshake --------------------------------------
+
+inline bool IsHex64(const Json* J)
+{
+	if (!J || J->K != Json::Kind::String || J->S.size() != 64) return false;
+	for (char C : J->S) if (!((C >= '0' && C <= '9') || (C >= 'a' && C <= 'f'))) return false;
+	return true;
+}
+
+inline bool IsHex64(const std::string& S) { Json J = Json::Str(S); return IsHex64(&J); }
+
+/** Exactly tcp://127.0.0.1:<1..65535 without a leading zero>/<64 lower case hex>. */
+inline bool ParseControl(const std::string& V, int& Port, std::string& Nonce)
+{
+	const std::string Prefix = "tcp://127.0.0.1:";
+	if (V.compare(0, Prefix.size(), Prefix) != 0) return false;
+	std::size_t Slash = V.find('/', Prefix.size());
+	if (Slash == std::string::npos) return false;
+	std::string P = V.substr(Prefix.size(), Slash - Prefix.size());
+	if (P.empty() || P.size() > 5 || P[0] == '0') return false;
+	for (char C : P) if (C < '0' || C > '9') return false;
+	int N = std::stoi(P);
+	if (N < 1 || N > 65535) return false;
+	std::string H = V.substr(Slash + 1);
+	if (!IsHex64(H)) return false;
+	Port = N;
+	Nonce = H;
+	return true;
+}
+
+inline bool ShouldActivate(const std::function<std::string(const char*)>& Env, const std::string& Platform, bool SwitchedOff)
+{
+	if (SwitchedOff || Platform != "desktop") return false;
+	if (Env("RAVENSIGHT_PLAYTEST_TOKEN").empty() || Env("RAVENSIGHT_PLAYTEST_RUN_ID").empty()) return false;
+	int Port = 0;
+	std::string Nonce;
+	return ParseControl(Env("RAVENSIGHT_PLAYTEST_CONTROL"), Port, Nonce);
+}
+
+namespace Detail {
+inline std::string HexDecode(const std::string& H)
+{
+	std::string Out;
+	for (std::size_t I = 0; I + 1 < H.size(); I += 2) Out += char(std::stoi(H.substr(I, 2), nullptr, 16));
+	return Out;
+}
+} // namespace Detail
+
+/** proof(label, challenge): HMAC-SHA256 keyed with the nonce's bytes over "label|challenge", lower case hex. */
+inline std::string Proof(const std::string& NonceHex, const std::string& Label, const std::string& Challenge)
+{
+	return ::ravensight::detail::hmac_sha256_hex(Detail::HexDecode(NonceHex), Label + "|" + Challenge);
+}
+
+/** Constant time comparison of two well formed hex strings. */
+inline bool SameHex(const Json* A, const std::string& B)
+{
+	if (!IsHex64(A) || !IsHex64(B) || A->S.size() != B.size()) return false;
+	unsigned Diff = 0;
+	for (std::size_t I = 0; I < B.size(); ++I) Diff |= unsigned(static_cast<unsigned char>(A->S[I]) ^ static_cast<unsigned char>(B[I]));
+	return Diff == 0;
+}
+
+/** Step 3: the game's check of the runner's answer. The game_proof to send, or "" to close. */
+inline std::string VerifyRunnerAnswer(const Json& M, const std::string& NonceHex, const std::string& GameChallenge)
+{
+	const Json* V = M.Get("jsonrpc");
+	if (!M.IsObj() || !V || V->K != Json::Kind::String || V->S != "2.0" || M.Has("method")) return "";
+	auto Id = IntOf(M.Get("id"));
+	if (!Id || *Id != 0) return "";
+	const Json* R = M.Get("result");
+	if (!R || !R->IsObj()) return "";
+	auto P = IntOf(R->Get("protocol"));
+	if (!P || *P != Protocol) return "";
+	if (!SameHex(R->Get("runner_proof"), Proof(NonceHex, "runner", GameChallenge))) return "";
+	const Json* Rc = R->Get("runner_challenge");
+	if (!IsHex64(Rc) || Rc->S == GameChallenge) return "";
+	return Proof(NonceHex, "game", Rc->S);
+}
+
+// --- The time core --------------------------------------------------------------
+
+class TimeCore {
+public:
+	static constexpr long long TimeoutDefault = 30000, TimeoutMin = 1000, TimeoutMax = 300000, AdvanceMin = 1, AdvanceMax = 10000;
+	static constexpr double GuardExtra = 5000.0;
+
+	explicit TimeCore(double InitialScale = 1.0, std::function<bool(double)> Apply = nullptr)
+		: Scale(InitialScale), Initial(InitialScale), ApplyFn(std::move(Apply)) {}
+
+	bool Paused = false;
+	double Scale = 1.0;
+	double Initial = 1.0;
+	double ClockMs = 0.0;
+	long long Frames = 0;
+
+	double EngineScale() const { return Paused ? 0.0 : Scale; }
+	bool Busy() const { return Adv.has_value(); }
+	Json State() const
+	{
+		Json J = Json::Obj();
+		J["paused"] = Json::Boolean(Paused);
+		J["scale"] = Json::Num(Scale);
+		J["clock_ms"] = Json::Num(ClockMs);
+		J["frame"] = Json::Num(double(Frames));
+		return J;
+	}
+	std::vector<Json> Take() { std::vector<Json> T; T.swap(Out); return T; }
+
+	/** The answer, or nullopt when deferred (advance answers from Frame). */
+	std::optional<Json> Handle(const Json& R)
+	{
+		auto Id = IntOf(R.Get("id"));
+		const Json* M = R.Get("method");
+		if (!R.IsObj() || !Id || !M || M->K != Json::Kind::String) return Error(R.Get("id") ? *R.Get("id") : Json(), -32600, "invalid request");
+		Json IdJ = Json::Num(double(*Id));
+		Json Params = Json::Obj();
+		if (R.Has("params"))
+		{
+			if (!R.Get("params")->IsObj()) return Error(IdJ, -32602, "params must be an object");
+			Params = *R.Get("params");
+		}
+		long long T = TimeoutDefault;
+		const std::string& Name = M->S;
+		if (Name == "pause")
+		{
+			if (!Timeout(Params, T)) return Error(IdJ, -32602, "timeout_ms out of range");
+			if (!Move(true, Scale)) return Error(IdJ, -32000, "the game refused to pause");
+			Arm(T);
+			return Ok(IdJ);
+		}
+		if (Name == "resume")
+		{
+			if (!Move(false, Scale)) return Error(IdJ, -32000, "the game refused to resume");
+			WatchdogAt = -1;
+			return Ok(IdJ);
+		}
+		if (Name == "time_scale")
+		{
+			const Json* S = Params.Get("scale");
+			if (!S || S->K != Json::Kind::Number || !(S->N > 0.0) || S->N > 1.0) return Error(IdJ, -32602, "scale must be above 0 and at most 1");
+			if (!Move(Paused, S->N)) return Error(IdJ, -32000, "the game refused the scale");
+			return Ok(IdJ);
+		}
+		if (Name == "advance")
+		{
+			auto Ms = IntOf(Params.Get("ms"));
+			if (!Ms || *Ms < AdvanceMin || *Ms > AdvanceMax) return Error(IdJ, -32602, "ms out of range");
+			if (!Timeout(Params, T)) return Error(IdJ, -32602, "timeout_ms out of range");
+			if (!Move(false, Scale)) return Error(IdJ, -32000, "the game refused to run");
+			WatchdogAt = -1;
+			Adv = Advance{IdJ, double(*Ms), T, ClockMs, RealNow, double(*Ms) / Scale + GuardExtra};
+			return std::nullopt;
+		}
+		if (Name == "state")
+		{
+			if (Paused && WatchdogAt >= 0) Arm(TimeoutMs);
+			return Ok(IdJ);
+		}
+		return Error(IdJ, -32601, "unknown method");
+	}
+
+	/** One frame: real ms, and game ms when the engine knows it (negative: from the scale). */
+	void Frame(double RealMs, double ScaledMs = -1.0)
+	{
+		RealNow += RealMs;
+		Frames += 1;
+		ClockMs += ScaledMs >= 0.0 ? ScaledMs : (Paused ? 0.0 : RealMs * Scale);
+		if (Adv)
+		{
+			if (ClockMs - Adv->StartClock >= Adv->Ms) Finish(false);
+			else if (RealNow - Adv->StartReal >= Adv->Guard) Finish(true);
+		}
+		else if (Paused && WatchdogAt >= 0 && RealNow >= WatchdogAt)
+		{
+			Move(false, Scale);
+			WatchdogAt = -1;
+			Json N = Json::Obj();
+			N["jsonrpc"] = Json::Str("2.0");
+			N["method"] = Json::Str("auto_resumed");
+			N["params"]["reason"] = Json::Str("timeout");
+			N["params"]["clock_ms"] = Json::Num(ClockMs);
+			Out.push_back(N);
+		}
+	}
+
+	/** The runner is gone: the game's own clock comes back. */
+	void DisconnectRunner()
+	{
+		Adv.reset();
+		WatchdogAt = -1;
+		if (!Move(false, Initial)) { Paused = false; Scale = Initial; }
+	}
+
+private:
+	struct Advance { Json Id; double Ms; long long Timeout; double StartClock; double StartReal; double Guard; };
+	std::function<bool(double)> ApplyFn;
+	std::vector<Json> Out;
+	std::optional<Advance> Adv;
+	double RealNow = 0.0;
+	double WatchdogAt = -1.0;
+	long long TimeoutMs = TimeoutDefault;
+
+	static Json Error(const Json& Id, int Code, const char* Message)
+	{
+		Json J = Json::Obj();
+		J["jsonrpc"] = Json::Str("2.0");
+		J["id"] = Id;
+		J["error"]["code"] = Json::Num(Code);
+		J["error"]["message"] = Json::Str(Message);
+		return J;
+	}
+	Json Ok(const Json& Id) const
+	{
+		Json J = Json::Obj();
+		J["jsonrpc"] = Json::Str("2.0");
+		J["id"] = Id;
+		J["result"] = State();
+		return J;
+	}
+	static bool Timeout(const Json& Params, long long& T)
+	{
+		if (!Params.Has("timeout_ms")) { T = TimeoutDefault; return true; }
+		auto V = IntOf(Params.Get("timeout_ms"));
+		if (!V || *V < TimeoutMin || *V > TimeoutMax) return false;
+		T = *V;
+		return true;
+	}
+	void Arm(long long T) { TimeoutMs = T; WatchdogAt = RealNow + double(T); }
+	bool Move(bool NewPaused, double NewScale)
+	{
+		double Target = NewPaused ? 0.0 : NewScale;
+		if (ApplyFn && std::fabs(Target - EngineScale()) > 1e-9 && !ApplyFn(Target)) return false;
+		Paused = NewPaused;
+		Scale = NewScale;
+		return true;
+	}
+	void Finish(bool CutShort)
+	{
+		Advance Done = *Adv;
+		Adv.reset();
+		Move(true, Scale);
+		Arm(Done.Timeout);
+		Json R = State();
+		R["advanced_ms"] = Json::Num(ClockMs - Done.StartClock);
+		if (CutShort) R["cut_short"] = Json::Boolean(true);
+		Json J = Json::Obj();
+		J["jsonrpc"] = Json::Str("2.0");
+		J["id"] = Done.Id;
+		J["result"] = R;
+		Out.push_back(J);
+	}
+};
+
+// --- The game's end of the line protocol (no sockets) ------------------------------
+
+/**
+ * Feed it bytes from the runner with Receive() and call Tick() every frame;
+ * it calls Send(line) for each line to write and Closed becomes true when the
+ * channel must close (the caller then drops the socket). The engine layer
+ * owns the socket; this owns every rule.
+ */
+class Channel {
+public:
+	Channel(std::string Nonce, std::string RunId, std::string Challenge, std::shared_ptr<TimeCore> InCore, std::function<void(const std::string&)> InSend)
+		: Core(std::move(InCore)), NonceHex(std::move(Nonce)), Run(std::move(RunId)), GameChallenge(std::move(Challenge)), SendFn(std::move(InSend)) {}
+
+	std::shared_ptr<TimeCore> Core;
+	bool Authenticated = false;
+	bool Closed = false;
+
+	/** Step 1, once connected. */
+	void SayHello(const std::string& Sdk, const std::string& SdkVersion, const std::string& Engine, const std::string& PauseMode, const std::string& Unscaled, bool Capable = true)
+	{
+		Json H = Json::Obj();
+		H["jsonrpc"] = Json::Str("2.0");
+		H["id"] = Json::Num(0);
+		H["method"] = Json::Str("hello");
+		Json& P = H["params"];
+		P["protocol"] = Json::Num(Protocol);
+		P["game_challenge"] = Json::Str(GameChallenge);
+		P["run_id"] = Json::Str(Run);
+		P["sdk"] = Json::Str(Sdk);
+		P["sdk_version"] = Json::Str(SdkVersion);
+		P["engine"] = Json::Str(Engine);
+		Json Caps = Json::Arr();
+		if (Capable) for (const char* C : {"pause", "resume", "time_scale", "advance", "state"}) Caps.A.push_back(Json::Str(C));
+		P["capabilities"] = Caps;
+		P["pause_mode"] = Json::Str(PauseMode);
+		P["unscaled_time"] = Json::Str(Unscaled);
+		P["clock_ms"] = Json::Num(Core->ClockMs);
+		P["frame"] = Json::Num(double(Core->Frames));
+		Send(H);
+	}
+
+	void Receive(const std::string& Bytes)
+	{
+		if (Closed) return;
+		Buffer += Bytes;
+		std::size_t End;
+		while (!Closed && (End = Buffer.find('\n')) != std::string::npos)
+		{
+			if (End > MaxLineBytes) { Close(); return; }
+			std::string Line = Buffer.substr(0, End);
+			Buffer.erase(0, End + 1);
+			auto M = ParseJson(Line);
+			if (!M || !M->IsObj()) { Close(); return; }
+			if (!Authenticated)
+			{
+				std::string GameProof = VerifyRunnerAnswer(*M, NonceHex, GameChallenge);
+				if (GameProof.empty()) { Close(); return; }
+				Json P = Json::Obj();
+				P["jsonrpc"] = Json::Str("2.0");
+				P["method"] = Json::Str("hello_proof");
+				P["params"]["game_proof"] = Json::Str(GameProof);
+				Send(P);
+				Authenticated = true;
+				continue;
+			}
+			Queue.push_back(*M);
+		}
+		if (Buffer.size() > MaxLineBytes) Close();
+	}
+
+	void Tick(double RealMs, double ScaledMs = -1.0)
+	{
+		if (Closed) return;
+		Core->Frame(RealMs, ScaledMs);
+		for (const Json& M : Core->Take()) Send(M);
+		while (Authenticated && !Closed && !Core->Busy() && !Queue.empty())
+		{
+			Json R = Queue.front();
+			Queue.erase(Queue.begin());
+			if (auto A = Core->Handle(R)) Send(*A);
+		}
+	}
+
+	/** Ends the channel for good and gives the game its own clock back. */
+	void Close()
+	{
+		if (Closed) return;
+		Closed = true;
+		Core->DisconnectRunner();
+	}
+
+private:
+	std::string NonceHex, Run, GameChallenge, Buffer;
+	std::function<void(const std::string&)> SendFn;
+	std::vector<Json> Queue;
+	void Send(const Json& J) { if (!Closed) SendFn(WriteJson(J) + "\n"); }
+};
+
+/** 32 bytes from the operating system's random source, as hex. */
+inline std::string NewChallenge() { return ::ravensight::detail::random_hex(32); }
+
+} // namespace playtest
+} // namespace ravensight
