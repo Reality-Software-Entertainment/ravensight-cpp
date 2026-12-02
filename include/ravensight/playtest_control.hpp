@@ -43,7 +43,10 @@ public:
     PlaytestControl& operator=(const PlaytestControl&) = delete;
 
     /// The game's handler: called with the scale to run at (0 paused) each
-    /// time it changes; return true once applied, false to refuse. Register
+    /// time it changes; return true once applied, false to refuse. A refusal
+    /// keeps the state only for the runner's own requests: a pause that
+    /// times out or a runner that goes away resumes the game whatever the
+    /// handler returns (it is called once with the running scale). Register
     /// it right after construction, before the first tick(): the hello is
     /// sent on the first tick that connects, and only a game with a handler
     /// says it can be paused. unscaled_time_stops: true when nothing driven

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Conformance vectors for the playtest pause hook. Contract: docs/playtest/PAUSE_HOOK_CONTRACT.md. Copies in every SDK and the CLI stay byte identical.",
+  "about": "Conformance vectors for the playtest pause hook. Contract: docs/playtest/PAUSE_HOOK_CONTRACT.md. Copies in every SDK and the CLI stay byte identical. Session keys: frame (real_ms, optional scaled_ms), request with expect (result subset, error code, or \"deferred\"), disconnect, expect_state, expect_engine_scale (the scale the core asks the game for: 0 paused, else the running scale), expect_notification (subset), expect_answer, expect_no_answer. A session with \"handler\": true runs with a recording game handler that accepts until a handler_refuses step says otherwise; expect_handler_scale is the last scale the handler was called with, whether it accepted or not.",
   "limits": {
     "protocol": 1,
     "max_line_bytes": 65536,
@@ -1204,6 +1204,229 @@
           "expect_engine_scale": 0.5
         }
       ]
+    },
+    {
+      "name": "the watchdog ends a pause even when the game's handler refuses",
+      "handler": true,
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "pause",
+            "params": {
+              "timeout_ms": 1000
+            }
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "expect_handler_scale": 0
+        },
+        {
+          "handler_refuses": true
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "resume"
+          },
+          "expect": {
+            "error": -32000
+          }
+        },
+        {
+          "expect_state": {
+            "paused": true,
+            "clock_ms": 0
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 999
+          }
+        },
+        {
+          "expect_state": {
+            "paused": true,
+            "clock_ms": 0
+          }
+        },
+        {
+          "frame": {
+            "real_ms": 1
+          }
+        },
+        {
+          "expect_notification": {
+            "method": "auto_resumed",
+            "params": {
+              "reason": "timeout",
+              "handler_refused": true
+            }
+          }
+        },
+        {
+          "expect_handler_scale": 1
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "scale": 1,
+            "clock_ms": 0
+          }
+        },
+        {
+          "expect_engine_scale": 1
+        },
+        {
+          "frame": {
+            "real_ms": 20
+          }
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "clock_ms": 20
+          }
+        },
+        {
+          "handler_refuses": false
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "pause"
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "expect_handler_scale": 0
+        }
+      ]
+    },
+    {
+      "name": "the watchdog ends a pause when the game's handler accepts",
+      "handler": true,
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "time_scale",
+            "params": {
+              "scale": 0.5
+            }
+          },
+          "expect": {
+            "result": {
+              "scale": 0.5
+            }
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "pause",
+            "params": {
+              "timeout_ms": 1000
+            }
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "expect_handler_scale": 0
+        },
+        {
+          "frame": {
+            "real_ms": 1000
+          }
+        },
+        {
+          "expect_notification": {
+            "method": "auto_resumed",
+            "params": {
+              "reason": "timeout",
+              "handler_refused": false
+            }
+          }
+        },
+        {
+          "expect_handler_scale": 0.5
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "scale": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "losing the runner ends a pause even when the game's handler refuses",
+      "handler": true,
+      "steps": [
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "time_scale",
+            "params": {
+              "scale": 0.25
+            }
+          },
+          "expect": {
+            "result": {
+              "scale": 0.25
+            }
+          }
+        },
+        {
+          "request": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "pause"
+          },
+          "expect": {
+            "result": {
+              "paused": true
+            }
+          }
+        },
+        {
+          "handler_refuses": true
+        },
+        {
+          "disconnect": true
+        },
+        {
+          "expect_handler_scale": 1
+        },
+        {
+          "expect_state": {
+            "paused": false,
+            "scale": 1
+          }
+        },
+        {
+          "expect_engine_scale": 1
+        }
+      ]
     }
   ],
   "handshake": {
@@ -1435,5 +1658,208 @@
         }
       ]
     }
+  },
+  "hello_modes": {
+    "about": "What the hello says for each kind of SDK and game. engine_clock: the SDK can pause the engine itself (Godot, Unity, Unreal). handler: the game registered its own time handler; unscaled_time_stops: what it declared. Each SDK checks the rows for its own engine_clock value. The runner records pause_mode and unscaled_time as sent and plays a hello without pause and advance as before.",
+    "cases": [
+      {
+        "name": "engine default, no handler",
+        "engine_clock": true,
+        "handler": false,
+        "unscaled_time_stops": false,
+        "expect": {
+          "pause_mode": "engine",
+          "unscaled_time": "keeps_running",
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ]
+        }
+      },
+      {
+        "name": "engine, handler that keeps unscaled time running",
+        "engine_clock": true,
+        "handler": true,
+        "unscaled_time_stops": false,
+        "expect": {
+          "pause_mode": "callback",
+          "unscaled_time": "keeps_running",
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ]
+        }
+      },
+      {
+        "name": "engine, handler that stops unscaled time",
+        "engine_clock": true,
+        "handler": true,
+        "unscaled_time_stops": true,
+        "expect": {
+          "pause_mode": "callback",
+          "unscaled_time": "stops",
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ]
+        }
+      },
+      {
+        "name": "code first, no handler",
+        "engine_clock": false,
+        "handler": false,
+        "unscaled_time_stops": false,
+        "expect": {
+          "pause_mode": "none",
+          "unscaled_time": "unknown",
+          "capabilities": []
+        }
+      },
+      {
+        "name": "code first, no handler, a stops flag is ignored",
+        "engine_clock": false,
+        "handler": false,
+        "unscaled_time_stops": true,
+        "expect": {
+          "pause_mode": "none",
+          "unscaled_time": "unknown",
+          "capabilities": []
+        }
+      },
+      {
+        "name": "code first, handler",
+        "engine_clock": false,
+        "handler": true,
+        "unscaled_time_stops": false,
+        "expect": {
+          "pause_mode": "callback",
+          "unscaled_time": "keeps_running",
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ]
+        }
+      },
+      {
+        "name": "code first, handler that stops unscaled time",
+        "engine_clock": false,
+        "handler": true,
+        "unscaled_time_stops": true,
+        "expect": {
+          "pause_mode": "callback",
+          "unscaled_time": "stops",
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ]
+        }
+      }
+    ],
+    "runner": [
+      {
+        "name": "engine",
+        "params": {
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ],
+          "pause_mode": "engine",
+          "unscaled_time": "keeps_running"
+        },
+        "record": {
+          "pause_mode": "engine",
+          "unscaled_time": "keeps_running",
+          "used": true
+        }
+      },
+      {
+        "name": "callback that stops unscaled time",
+        "params": {
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ],
+          "pause_mode": "callback",
+          "unscaled_time": "stops"
+        },
+        "record": {
+          "pause_mode": "callback",
+          "unscaled_time": "stops",
+          "used": true
+        }
+      },
+      {
+        "name": "no handler in a code first game",
+        "params": {
+          "capabilities": [],
+          "pause_mode": "none",
+          "unscaled_time": "unknown"
+        },
+        "record": {
+          "pause_mode": "none",
+          "unscaled_time": "unknown",
+          "used": false
+        }
+      },
+      {
+        "name": "none never pauses even if it claims pause",
+        "params": {
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ],
+          "pause_mode": "none",
+          "unscaled_time": "unknown"
+        },
+        "record": {
+          "pause_mode": "none",
+          "unscaled_time": "unknown",
+          "used": false
+        }
+      },
+      {
+        "name": "an unknown mode is recorded as unknown",
+        "params": {
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ],
+          "pause_mode": "magic",
+          "unscaled_time": "sometimes"
+        },
+        "record": {
+          "pause_mode": "unknown",
+          "unscaled_time": "unknown",
+          "used": true
+        }
+      }
+    ]
   }
 }

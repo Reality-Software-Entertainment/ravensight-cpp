@@ -471,23 +471,26 @@ public:
 		}
 		else if (Paused && WatchdogAt >= 0 && RealNow >= WatchdogAt)
 		{
-			Move(false, Scale);
+			// Unconditional (contract section 4, rule 1): the handler is asked
+			// once and the pause ends whatever it answers.
+			const bool Refused = ForceRun(Scale);
 			WatchdogAt = -1;
 			Json N = Json::Obj();
 			N["jsonrpc"] = Json::Str("2.0");
 			N["method"] = Json::Str("auto_resumed");
 			N["params"]["reason"] = Json::Str("timeout");
 			N["params"]["clock_ms"] = Json::Num(ClockMs);
+			N["params"]["handler_refused"] = Json::Boolean(Refused);
 			Out.push_back(N);
 		}
 	}
 
-	/** The runner is gone: the game's own clock comes back. */
+	/** The runner is gone: the game's own clock comes back, whatever the handler answers. */
 	void DisconnectRunner()
 	{
 		Adv.reset();
 		WatchdogAt = -1;
-		if (!Move(false, Initial)) { Paused = false; Scale = Initial; }
+		ForceRun(Initial);
 	}
 
 private:
@@ -525,13 +528,27 @@ private:
 		return true;
 	}
 	void Arm(long long T) { TimeoutMs = T; WatchdogAt = RealNow + double(T); }
+	/** Asks the game's handler (when the scale it runs at changes); false when it refused or threw. */
+	bool Ask(double Target)
+	{
+		if (!ApplyFn || std::fabs(Target - EngineScale()) <= 1e-9) return true;
+		try { return ApplyFn(Target); } catch (...) { return false; }
+	}
+	/** A runner's request: a refusal leaves the state as it was. */
 	bool Move(bool NewPaused, double NewScale)
 	{
-		double Target = NewPaused ? 0.0 : NewScale;
-		if (ApplyFn && std::fabs(Target - EngineScale()) > 1e-9 && !ApplyFn(Target)) return false;
+		if (!Ask(NewPaused ? 0.0 : NewScale)) return false;
 		Paused = NewPaused;
 		Scale = NewScale;
 		return true;
+	}
+	/** The watchdog or a lost runner: runs at NewScale whatever the handler says. True when it refused. */
+	bool ForceRun(double NewScale)
+	{
+		const bool Refused = !Ask(NewScale);
+		Paused = false;
+		Scale = NewScale;
+		return Refused;
 	}
 	void Finish(bool CutShort)
 	{
@@ -549,6 +566,25 @@ private:
 		Out.push_back(J);
 	}
 };
+
+// --- What the hello says ---------------------------------------------------------
+
+struct HelloMode {
+	std::string PauseMode;    // "engine", "callback" or "none"
+	std::string Unscaled;     // "keeps_running", "stops" or "unknown"
+	bool Capable = false;     // true: the five capabilities, false: []
+};
+
+/**
+ * pause_mode, unscaled_time and capabilities for the hello (contract section 3,
+ * vectors hello_modes.cases). Plain C++ has no engine clock (EngineClock false):
+ * without a handler the hello says "none", "unknown" and [] whatever the game declared.
+ */
+inline HelloMode HelloModeFor(bool EngineClock, bool Handler, bool UnscaledTimeStops)
+{
+	if (!EngineClock && !Handler) return HelloMode{"none", "unknown", false};
+	return HelloMode{Handler ? "callback" : "engine", Handler && UnscaledTimeStops ? "stops" : "keeps_running", true};
+}
 
 // --- The game's end of the line protocol (no sockets) ------------------------------
 
@@ -648,8 +684,21 @@ private:
 	void Send(const Json& J) { if (!Closed) SendFn(WriteJson(J) + "\n"); }
 };
 
-/** 32 bytes from the operating system's random source, as hex. */
-inline std::string NewChallenge() { return ::ravensight::detail::random_hex(32); }
+/**
+ * 32 bytes from the operating system's cryptographic random source, as hex:
+ * BCryptGenRandom on Windows, getentropy on macOS and on Linux (glibc 2.25 or
+ * later, which reads getrandom), else /dev/urandom. Never a weaker fallback:
+ * "" when the source failed, and the hook then stays off.
+ */
+inline std::string NewChallenge()
+{
+	unsigned char Bytes[32];
+	if (!::ravensight::detail::os_random_bytes(Bytes, sizeof Bytes)) return "";
+	static const char Hex[] = "0123456789abcdef";
+	std::string Out;
+	for (unsigned char B : Bytes) { Out += Hex[B >> 4]; Out += Hex[B & 0xF]; }
+	return Out;
+}
 
 } // namespace playtest
 } // namespace ravensight

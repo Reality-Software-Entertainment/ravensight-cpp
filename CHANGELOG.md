@@ -18,6 +18,12 @@ All notable changes to this library are documented here.
   The core is a port of the Unreal plugin's engine-free core, checked
   against the shared `pause-hook-vectors.json` and over a real loopback
   socket.
+* The pause hook's hello says `pause_mode: "none"`, `unscaled_time:
+  "unknown"` and no capabilities when the game registered no handler. A
+  pause that times out, or a runner that goes away, now always resumes the
+  game, even when the handler refuses or throws; the `auto_resumed`
+  notification says `handler_refused`. The handshake challenge uses only the
+  operating system's cryptographic random source, never a weaker fallback.
 
 ## [0.7.0] - 2026-11-29
 

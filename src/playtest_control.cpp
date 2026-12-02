@@ -160,9 +160,9 @@ struct PlaytestControl::Impl {
         connected = true;
         int one = 1;
         setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
-        const bool capable = static_cast<bool>(handler);
-        channel->SayHello("cpp", RAVENSIGHT_VERSION, engine, capable ? "callback" : "none",
-                          capable ? (unscaled_time_stops ? "stops" : "keeps_running") : "unknown", capable);
+        // Plain C++ has no engine clock: "callback" with a handler, else "none".
+        const playtest::HelloMode mode = playtest::HelloModeFor(false, static_cast<bool>(handler), unscaled_time_stops);
+        channel->SayHello("cpp", RAVENSIGHT_VERSION, engine, mode.PauseMode, mode.Unscaled, mode.Capable);
     }
 
     // Reads everything waiting; false when the runner went away.
@@ -220,13 +220,18 @@ PlaytestControl::PlaytestControl(const PlaytestControlOptions& options) : impl_(
     });
     if (!should_activate(read_env, platform(), !options.playtest_control)) return;
     if (!playtest::ParseControl(read_env("RAVENSIGHT_PLAYTEST_CONTROL"), s.port, s.nonce)) return;
+    const std::string challenge = playtest::NewChallenge();
+    if (challenge.empty()) {  // no cryptographic random source: stay off
+        s.nonce.assign(s.nonce.size(), '0');
+        return;
+    }
 #if defined(_WIN32)
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return;
 #endif
     s.active = true;
     s.channel.reset(new playtest::Channel(s.nonce, read_env("RAVENSIGHT_PLAYTEST_RUN_ID"),
-                                          playtest::NewChallenge(), s.core,
+                                          challenge, s.core,
                                           [self](const std::string& line) { self->outgoing += line; }));
 }
 

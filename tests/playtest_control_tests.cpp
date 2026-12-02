@@ -7,6 +7,8 @@
 // loopback socket against a small fake runner (POSIX only).
 
 #include <cmath>
+#include <functional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -126,18 +128,34 @@ RS_TEST(pause_hook_requests) {
 RS_TEST(pause_hook_sessions) {
     Json v = vectors();
     REQUIRE(v.Get("sessions") != nullptr);
+    int with_handler = 0;
     for (const Json& s : v.Get("sessions")->A) {
-        playtest::TimeCore core;
+        // "handler": true runs with a recording game handler that accepts
+        // until a handler_refuses step says otherwise.
+        const bool recording = s.Has("handler") && s.Get("handler")->B;
+        if (recording) ++with_handler;
+        bool refuses = false;
+        double last_handler_scale = -1.0;
+        std::function<bool(double)> handler;
+        if (recording) handler = [&](double scale) { last_handler_scale = scale; return !refuses; };
+        playtest::TimeCore core(1.0, handler);
         std::vector<Json> held;
         for (const Json& step : s.Get("steps")->A) {
             bool ok = true;
-            if (step.Has("frame")) {
+            if (step.Has("handler_refuses")) {
+                ok = recording;
+                refuses = step.Get("handler_refuses")->B;
+            } else if (step.Has("expect_handler_scale")) {
+                ok = recording && std::fabs(last_handler_scale - step.Get("expect_handler_scale")->N) < 1e-9;
+            } else if (step.Has("frame")) {
                 const Json* f = step.Get("frame");
                 core.Frame(f->Get("real_ms")->N, f->Has("scaled_ms") ? f->Get("scaled_ms")->N : -1.0);
                 for (Json& m : core.Take()) held.push_back(m);
             } else if (step.Has("request")) {
                 auto a = core.Handle(*step.Get("request"));
                 if (step.Get("expect")->K == Json::Kind::String) ok = !a;
+                else if (step.Get("expect")->Has("error"))
+                    ok = a && a->Has("error") && same(*a->Get("error")->Get("code"), *step.Get("expect")->Get("error"));
                 else ok = a && a->Has("result") && subset(*a->Get("result"), *step.Get("expect")->Get("result"));
             } else if (step.Has("expect_state")) {
                 ok = subset(core.State(), *step.Get("expect_state"));
@@ -165,6 +183,74 @@ RS_TEST(pause_hook_sessions) {
             if (!CHECK(ok)) std::printf("    session: %s, step %s\n", s.Get("name")->S.c_str(), playtest::WriteJson(step).c_str());
         }
     }
+    CHECK(with_handler >= 3);
+}
+
+RS_TEST(pause_hook_hello_modes) {
+    Json v = vectors();
+    REQUIRE(v.Get("hello_modes") != nullptr);
+    int checked = 0;
+    for (const Json& c : v.Get("hello_modes")->Get("cases")->A) {
+        if (c.Get("engine_clock")->B) continue;  // plain C++ has no engine clock
+        ++checked;
+        const playtest::HelloMode mode =
+            playtest::HelloModeFor(false, c.Get("handler")->B, c.Get("unscaled_time_stops")->B);
+        // The hello the channel sends for this mode.
+        std::vector<std::string> sent;
+        playtest::Channel ch(std::string(64, 'a'), "run_1", std::string(64, 'b'), std::make_shared<playtest::TimeCore>(),
+                             [&](const std::string& l) { sent.push_back(l); });
+        ch.SayHello("cpp", "test", "host", mode.PauseMode, mode.Unscaled, mode.Capable);
+        auto hello = playtest::ParseJson(sent.back().substr(0, sent.back().size() - 1));
+        REQUIRE(hello.has_value());
+        const Json* p = hello->Get("params");
+        const Json* expect = c.Get("expect");
+        const bool ok = p->Get("pause_mode")->S == expect->Get("pause_mode")->S &&
+                        p->Get("unscaled_time")->S == expect->Get("unscaled_time")->S &&
+                        same(*p->Get("capabilities"), *expect->Get("capabilities"));
+        if (!CHECK(ok)) std::printf("    case: %s\n", c.Get("name")->S.c_str());
+    }
+    CHECK_EQ(checked, 4);
+}
+
+RS_TEST(pause_hook_watchdog_ends_a_pause_when_the_handler_throws) {
+    bool throws = false;
+    int calls = 0;
+    playtest::TimeCore core(1.0, [&](double) -> bool {
+        ++calls;
+        if (throws) throw std::runtime_error("game handler failed");
+        return true;
+    });
+    REQUIRE(core.Handle(*playtest::ParseJson("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"pause\",\"params\":{\"timeout_ms\":1000}}"))->Has("result"));
+    throws = true;
+    // A runner's request the handler fails keeps the old rule: -32000, still paused.
+    auto a = core.Handle(*playtest::ParseJson("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resume\"}"));
+    CHECK(a && a->Has("error") && a->Get("error")->Get("code")->N == -32000.0 && core.Paused);
+    calls = 0;
+    core.Frame(1000);
+    auto out = core.Take();
+    REQUIRE(out.size() == 1);
+    CHECK_EQ(out[0].Get("method")->S, std::string("auto_resumed"));
+    CHECK(out[0].Get("params")->Get("handler_refused")->B);
+    CHECK_EQ(calls, 1);  // asked once, no retry
+    CHECK(!core.Paused && core.EngineScale() == 1.0);
+    core.Frame(1000);
+    CHECK(core.Take().empty() && calls == 1);
+    // A lost runner resumes even when the handler fails.
+    throws = false;
+    REQUIRE(core.Handle(*playtest::ParseJson(kPause))->Has("result"));
+    throws = true;
+    core.DisconnectRunner();
+    CHECK(!core.Paused && core.EngineScale() == 1.0);
+}
+
+RS_TEST(pause_hook_watchdog_without_handler_says_not_refused) {
+    playtest::TimeCore core;
+    REQUIRE(core.Handle(*playtest::ParseJson("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"pause\",\"params\":{\"timeout_ms\":1000}}"))->Has("result"));
+    core.Frame(1000);
+    auto out = core.Take();
+    REQUIRE(out.size() == 1);
+    const Json* refused = out[0].Get("params")->Get("handler_refused");
+    CHECK(refused && refused->K == Json::Kind::Bool && !refused->B);
 }
 
 RS_TEST(pause_hook_handler_refusal_changes_nothing) {

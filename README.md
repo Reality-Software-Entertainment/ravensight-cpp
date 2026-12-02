@@ -1026,8 +1026,10 @@ while (running) {
 ```
 
 * **A game that does not register a handler is not paused.** Its hello tells
-  the runner it cannot be paused (no capabilities), and the run plays it in
-  real time exactly as before. `time_scale()` still works for a game that
+  the runner it cannot be paused (`pause_mode` `none`, `unscaled_time`
+  `unknown`, no capabilities, whatever `unscaled_time_stops` says), and the
+  run plays it in real time exactly as before. With a handler the hello says
+  `pause_mode` `callback`. `time_scale()` still works for a game that
   only reads it, but only the handler says the game applies it.
 * Pass `true` for `unscaled_time_stops` only when nothing driven by real
   time (UI animation, timers on the wall clock) moves while the scale is 0.
@@ -1044,7 +1046,14 @@ while (running) {
   socket and is never logged.
 * A pause always ends: with no word from the runner for the pause's time
   limit (30 seconds by default), and at once if the runner goes away, the
-  game gets its own speed back. The handler is called with the new scale.
+  game gets its own speed back. The handler is called once with the new
+  scale, and the pause ends whatever it returns: `time_scale()` is the
+  running scale again and the run records whether your handler refused. A
+  refusal only keeps the state as it was when the runner itself asked.
+* The handshake's challenge comes from the operating system's
+  cryptographic random source (`BCryptGenRandom` on Windows, `getentropy`
+  on macOS and Linux, else `/dev/urandom`). If none works the hook stays
+  off.
 * Not thread safe: construct it, register the handler and call `tick` on
   the game thread.
 
