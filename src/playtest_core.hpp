@@ -13,6 +13,7 @@
 #include "ravensight/playtest_control.hpp"
 #include "storage.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -484,6 +485,56 @@ inline std::optional<Json> EncodeView3d(const std::optional<::ravensight::View3d
 	return Out;
 }
 
+// --- Game frames (contract section 11) ------------------------------------------
+
+constexpr std::size_t FrameChunkBytes = 36864;
+constexpr std::size_t FrameMaxBytes = 16777216;
+constexpr int FrameMaxSide = 16384;
+constexpr double FrameCaptureGuardMs = 2000.0;
+
+/** Standard base64 (RFC 4648, "+" and "/", padded). */
+inline std::string Base64(const std::uint8_t* Data, std::size_t Size)
+{
+	static const char Table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	std::string Out;
+	Out.reserve((Size + 2) / 3 * 4);
+	std::size_t I = 0;
+	for (; I + 3 <= Size; I += 3)
+	{
+		const unsigned V = (unsigned(Data[I]) << 16) | (unsigned(Data[I + 1]) << 8) | unsigned(Data[I + 2]);
+		Out += Table[(V >> 18) & 63]; Out += Table[(V >> 12) & 63]; Out += Table[(V >> 6) & 63]; Out += Table[V & 63];
+	}
+	if (Size - I == 1)
+	{
+		const unsigned V = unsigned(Data[I]) << 16;
+		Out += Table[(V >> 18) & 63]; Out += Table[(V >> 12) & 63]; Out += "==";
+	}
+	else if (Size - I == 2)
+	{
+		const unsigned V = (unsigned(Data[I]) << 16) | (unsigned(Data[I + 1]) << 8);
+		Out += Table[(V >> 18) & 63]; Out += Table[(V >> 12) & 63]; Out += Table[(V >> 6) & 63]; Out += '=';
+	}
+	return Out;
+}
+
+/** A frame the SDK may keep: sides 1 to 16,384, 1 to 16,777,216 bytes. */
+inline bool FrameInLimits(const ::ravensight::Frame& F)
+{
+	return F.width >= 1 && F.width <= FrameMaxSide && F.height >= 1 && F.height <= FrameMaxSide &&
+		!F.png.empty() && F.png.size() <= FrameMaxBytes;
+}
+
+/**
+ * Where a deferred frame provider hands its PNG back. The callback the game
+ * holds keeps only this slot alive, never the core: a late call (after the
+ * guard, after the runner went away) lands in a closed slot and is dropped.
+ */
+struct FrameSlot {
+	bool Open = true;
+	bool Delivered = false;
+	std::optional<::ravensight::Frame> Image;
+};
+
 // --- The time core --------------------------------------------------------------
 
 class TimeCore {
@@ -508,8 +559,18 @@ public:
 	 */
 	std::function<std::optional<::ravensight::View3d>()> ViewProvider;
 
+	/**
+	 * The game's frames (contract section 11): an immediate provider answers
+	 * inside the request, a deferred one is handed a callback and answers on
+	 * a later Frame(). Called on the thread that ticks the channel. Set at
+	 * most one; with neither, `frame` is an unknown method.
+	 */
+	std::function<std::optional<::ravensight::Frame>()> FrameProvider;
+	std::function<void(::ravensight::FrameCallback)> DeferredFrameProvider;
+	bool OffersFrame() const { return static_cast<bool>(FrameProvider) || static_cast<bool>(DeferredFrameProvider); }
+
 	double EngineScale() const { return Paused ? 0.0 : Scale; }
-	bool Busy() const { return Adv.has_value(); }
+	bool Busy() const { return Adv.has_value() || Capture.has_value(); }
 	Json State() const
 	{
 		Json J = Json::Obj();
@@ -581,6 +642,7 @@ public:
 			}
 			return A;
 		}
+		if (Name == "frame" && OffersFrame()) return HandleFrame(IdJ, Params);
 		return Error(IdJ, -32601, "unknown method");
 	}
 
@@ -594,8 +656,14 @@ public:
 		{
 			if (ClockMs - Adv->StartClock >= Adv->Ms) Finish(false);
 			else if (RealNow - Adv->StartReal >= Adv->Guard) Finish(true);
+			return;
 		}
-		else if (Paused && WatchdogAt >= 0 && RealNow >= WatchdogAt)
+		if (Capture)
+		{
+			if (Capture->Slot->Delivered) FinishCapture(std::move(Capture->Slot->Image));
+			else if (RealNow - Capture->StartReal >= FrameCaptureGuardMs) FinishCapture(std::nullopt);
+		}
+		if (Paused && WatchdogAt >= 0 && RealNow >= WatchdogAt)
 		{
 			// Unconditional (contract section 4, rule 1): the handler is asked
 			// once and the pause ends whatever it answers.
@@ -615,12 +683,106 @@ public:
 	void DisconnectRunner()
 	{
 		Adv.reset();
+		if (Capture) { Capture->Slot->Open = false; Capture.reset(); }
 		WatchdogAt = -1;
 		ForceRun(Initial);
 	}
 
+	/** The id of the frame kept for chunks, 0 before the first capture. */
+	long long CurrentFrameId() const { return FrameId; }
+
 private:
 	struct Advance { Json Id; double Ms; long long Timeout; double StartClock; double StartReal; double Guard; };
+	struct PendingCapture { Json Id; double StartReal; std::shared_ptr<FrameSlot> Slot; };
+	std::optional<PendingCapture> Capture;
+	std::vector<std::uint8_t> FramePng;
+	int FrameWidth = 0, FrameHeight = 0;
+	long long FrameId = 0;
+
+	/** {id, offset, data} of the current frame from Offset (width, height and bytes too for a capture). */
+	Json FrameChunk(std::size_t Offset, bool WithSize) const
+	{
+		Json F = Json::Obj();
+		F["id"] = Json::Num(double(FrameId));
+		if (WithSize)
+		{
+			F["width"] = Json::Num(FrameWidth);
+			F["height"] = Json::Num(FrameHeight);
+			F["bytes"] = Json::Num(double(FramePng.size()));
+		}
+		F["offset"] = Json::Num(double(Offset));
+		const std::size_t Count = std::min(FrameChunkBytes, FramePng.size() - Offset);
+		F["data"] = Json::Str(Base64(FramePng.data() + Offset, Count));
+		return F;
+	}
+
+	/** The capture's answer: keeps a frame in limits as the current one, else frame null and nothing changes. */
+	Json CaptureAnswer(const Json& Id, std::optional<::ravensight::Frame> Image)
+	{
+		Json A = Ok(Id);
+		if (Image && FrameInLimits(*Image))
+		{
+			FramePng = std::move(Image->png);
+			FrameWidth = Image->width;
+			FrameHeight = Image->height;
+			FrameId += 1;
+			A["result"]["frame"] = FrameChunk(0, true);
+		}
+		else A["result"]["frame"] = Json();
+		return A;
+	}
+
+	void FinishCapture(std::optional<::ravensight::Frame> Image)
+	{
+		PendingCapture Done = std::move(*Capture);
+		Capture.reset();
+		Done.Slot->Open = false;
+		Out.push_back(CaptureAnswer(Done.Id, std::move(Image)));
+	}
+
+	/** `frame`: a capture (no id and no offset) or a chunk of the current frame. */
+	std::optional<Json> HandleFrame(const Json& IdJ, const Json& Params)
+	{
+		const bool HasId = Params.Has("id"), HasOffset = Params.Has("offset");
+		if (HasId || HasOffset)
+		{
+			const auto Id = IntOf(Params.Get("id"));
+			const auto Offset = IntOf(Params.Get("offset"));
+			if (!HasId || !HasOffset || !Id || !Offset || FrameId == 0 || *Id != FrameId || *Offset < 0 ||
+				static_cast<unsigned long long>(*Offset) >= FramePng.size())
+				return Error(IdJ, -32602, "id must be the current frame and offset inside it");
+			if (Paused && WatchdogAt >= 0) Arm(TimeoutMs);
+			Json A = Ok(IdJ);
+			A["result"]["frame"] = FrameChunk(static_cast<std::size_t>(*Offset), false);
+			return A;
+		}
+		if (Paused && WatchdogAt >= 0) Arm(TimeoutMs);
+		if (FrameProvider)
+		{
+			std::optional<::ravensight::Frame> Image;
+			try { Image = FrameProvider(); } catch (...) { Image.reset(); }
+			return CaptureAnswer(IdJ, std::move(Image));
+		}
+		auto Slot = std::make_shared<FrameSlot>();
+		::ravensight::FrameCallback Deliver = [Slot](std::optional<::ravensight::Frame> Image) {
+			if (!Slot->Open || Slot->Delivered) return;
+			Slot->Delivered = true;
+			Slot->Image = std::move(Image);
+		};
+		try { DeferredFrameProvider(Deliver); }
+		catch (...)
+		{
+			Slot->Open = false;
+			return CaptureAnswer(IdJ, std::nullopt);
+		}
+		if (Slot->Delivered)
+		{
+			Slot->Open = false;
+			return CaptureAnswer(IdJ, std::move(Slot->Image));
+		}
+		Capture = PendingCapture{IdJ, RealNow, Slot};
+		return std::nullopt;
+	}
 	std::function<bool(double)> ApplyFn;
 	std::vector<Json> Out;
 	std::optional<Advance> Adv;
@@ -700,6 +862,7 @@ struct HelloMode {
 	std::string Unscaled;     // "keeps_running", "stops" or "unknown"
 	bool Capable = false;     // true: the five capabilities, false: []
 	bool OfferView3d = false; // true: "view3d" after "state" (contract section 9)
+	bool OfferFrame = false;  // true: "frame" last (contract section 11)
 };
 
 /**
@@ -707,11 +870,11 @@ struct HelloMode {
  * vectors hello_modes.cases). Plain C++ has no engine clock (EngineClock false):
  * without a handler the hello says "none", "unknown" and [] whatever the game declared.
  */
-inline HelloMode HelloModeFor(bool EngineClock, bool Handler, bool UnscaledTimeStops, bool ViewProvider = false)
+inline HelloMode HelloModeFor(bool EngineClock, bool Handler, bool UnscaledTimeStops, bool ViewProvider = false, bool FrameProvider = false)
 {
-	// A "none" hello lists nothing, so it never offers the view (vectors view3d.hello).
-	if (!EngineClock && !Handler) return HelloMode{"none", "unknown", false, false};
-	return HelloMode{Handler ? "callback" : "engine", Handler && UnscaledTimeStops ? "stops" : "keeps_running", true, ViewProvider};
+	// A "none" hello lists nothing, so it never offers the view or frames (vectors view3d.hello, frame.hello).
+	if (!EngineClock && !Handler) return HelloMode{"none", "unknown", false, false, false};
+	return HelloMode{Handler ? "callback" : "engine", Handler && UnscaledTimeStops ? "stops" : "keeps_running", true, ViewProvider, FrameProvider};
 }
 
 // --- The game's end of the line protocol (no sockets) ------------------------------
@@ -732,7 +895,7 @@ public:
 	bool Closed = false;
 
 	/** Step 1, once connected. */
-	void SayHello(const std::string& Sdk, const std::string& SdkVersion, const std::string& Engine, const std::string& PauseMode, const std::string& Unscaled, bool Capable = true, bool OfferView3d = false)
+	void SayHello(const std::string& Sdk, const std::string& SdkVersion, const std::string& Engine, const std::string& PauseMode, const std::string& Unscaled, bool Capable = true, bool OfferView3d = false, bool OfferFrame = false)
 	{
 		Json H = Json::Obj();
 		H["jsonrpc"] = Json::Str("2.0");
@@ -748,6 +911,7 @@ public:
 		Json Caps = Json::Arr();
 		if (Capable) for (const char* C : {"pause", "resume", "time_scale", "advance", "state"}) Caps.A.push_back(Json::Str(C));
 		if (Capable && OfferView3d) Caps.A.push_back(Json::Str("view3d"));
+		if (Capable && OfferFrame) Caps.A.push_back(Json::Str("frame"));
 		P["capabilities"] = Caps;
 		P["pause_mode"] = Json::Str(PauseMode);
 		P["unscaled_time"] = Json::Str(Unscaled);

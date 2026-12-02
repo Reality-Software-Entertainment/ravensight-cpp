@@ -6367,5 +6367,3175 @@
         "expect": null
       }
     ]
+  },
+  "web": {
+    "about": "The 3D view on a web page (PAUSE_HOOK_CONTRACT.md section 10). global: the page global the SDK publishes, a function of no arguments answering the encoded view or null. marker: the page global that says a playtest is running (an object; anything else, or none, is not a playtest). publish: one case each; marker absent means the page has no marker; provider is as in view3d.requests (\"view\", \"no_view\", \"throws\", \"none\"); expect.published is whether the global is a function, expect.view3d what calling it answers (encoded by view3d.encode). pose: the pose the runner keeps (scene3d) for what calling the global answered, null when it drops it; yaw, pitch and roll in radians, 3 decimals. The runner drops everything view3d.runner drops and, in addition, a view the game says is paused. Numbers compare within 0.001.",
+    "global": "__ravensightView3d",
+    "marker": "__RAVENSIGHT_PLAYTEST__",
+    "publish": [
+      {
+        "name": "a marked page and a view",
+        "marker": {
+          "runId": "r1",
+          "jobId": "j1",
+          "persona": "p1"
+        },
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "published": true,
+          "view3d": {
+            "camera": {
+              "position": [
+                0,
+                1.7,
+                4
+              ],
+              "forward": [
+                0,
+                0,
+                -1
+              ],
+              "up": [
+                0,
+                1,
+                0
+              ],
+              "obstructed": false
+            },
+            "player": {
+              "name": "Player",
+              "position": [
+                0,
+                0.9,
+                4
+              ],
+              "velocity": [
+                0,
+                0,
+                -3.5
+              ],
+              "grounded": true,
+              "against_wall": false
+            },
+            "world": {
+              "min": [
+                -30,
+                -1,
+                -30
+              ],
+              "max": [
+                30,
+                12,
+                30
+              ]
+            },
+            "game_paused": false
+          }
+        }
+      },
+      {
+        "name": "the runner's own empty marker",
+        "marker": {},
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "published": true,
+          "view3d": {
+            "camera": {
+              "position": [
+                0,
+                1.7,
+                4
+              ],
+              "forward": [
+                0,
+                0,
+                -1
+              ],
+              "up": [
+                0,
+                1,
+                0
+              ],
+              "obstructed": false
+            },
+            "player": {
+              "name": "Player",
+              "position": [
+                0,
+                0.9,
+                4
+              ],
+              "velocity": [
+                0,
+                0,
+                -3.5
+              ],
+              "grounded": true,
+              "against_wall": false
+            },
+            "world": {
+              "min": [
+                -30,
+                -1,
+                -30
+              ],
+              "max": [
+                30,
+                12,
+                30
+              ]
+            },
+            "game_paused": false
+          }
+        }
+      },
+      {
+        "name": "no marker: a player's page",
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "published": false
+        }
+      },
+      {
+        "name": "a null marker",
+        "marker": null,
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "published": false
+        }
+      },
+      {
+        "name": "a string marker",
+        "marker": "playtest",
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "published": false
+        }
+      },
+      {
+        "name": "a true marker",
+        "marker": true,
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "published": false
+        }
+      },
+      {
+        "name": "marked, no view provider",
+        "marker": {
+          "runId": "r1",
+          "jobId": "j1",
+          "persona": "p1"
+        },
+        "provider": "none",
+        "expect": {
+          "published": false
+        }
+      },
+      {
+        "name": "marked, the provider has no view",
+        "marker": {
+          "runId": "r1",
+          "jobId": "j1",
+          "persona": "p1"
+        },
+        "provider": "no_view",
+        "expect": {
+          "published": true,
+          "view3d": null
+        }
+      },
+      {
+        "name": "marked, the provider throws",
+        "marker": {
+          "runId": "r1",
+          "jobId": "j1",
+          "persona": "p1"
+        },
+        "provider": "throws",
+        "expect": {
+          "published": true,
+          "view3d": null
+        }
+      },
+      {
+        "name": "marked, a number that is not finite",
+        "marker": {
+          "runId": "r1",
+          "jobId": "j1",
+          "persona": "p1"
+        },
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              "NaN",
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "published": true,
+          "view3d": null
+        }
+      },
+      {
+        "name": "marked, a view is encoded as the pause hook encodes it",
+        "marker": {
+          "runId": "r1",
+          "jobId": "j1",
+          "persona": "p1"
+        },
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0.12345,
+              2.71828,
+              -4.00004
+            ],
+            "forward": [
+              0,
+              0,
+              -2
+            ],
+            "up": [
+              0,
+              3,
+              0
+            ],
+            "obstructed": true,
+            "obstructed_by": "Cr\nate"
+          },
+          "player": {
+            "name": "",
+            "position": [
+              1,
+              2,
+              3
+            ],
+            "velocity": [
+              0,
+              0,
+              0
+            ],
+            "grounded": false,
+            "against_wall": true
+          },
+          "world": {
+            "min": [
+              5,
+              5,
+              5
+            ],
+            "max": [
+              -5,
+              -5,
+              -5
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "published": true,
+          "view3d": {
+            "camera": {
+              "position": [
+                0.123,
+                2.718,
+                -4
+              ],
+              "forward": [
+                0,
+                0,
+                -1
+              ],
+              "up": [
+                0,
+                1,
+                0
+              ],
+              "obstructed": true,
+              "obstructed_by": "Crate"
+            },
+            "player": {
+              "name": "player",
+              "position": [
+                1,
+                2,
+                3
+              ],
+              "velocity": [
+                0,
+                0,
+                0
+              ],
+              "grounded": false,
+              "against_wall": true
+            },
+            "game_paused": false
+          }
+        }
+      },
+      {
+        "name": "marked, the game's own pause is published as it is",
+        "marker": {
+          "runId": "r1",
+          "jobId": "j1",
+          "persona": "p1"
+        },
+        "provider": "view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": true
+        },
+        "expect": {
+          "published": true,
+          "view3d": {
+            "camera": {
+              "position": [
+                0,
+                1.7,
+                4
+              ],
+              "forward": [
+                0,
+                0,
+                -1
+              ],
+              "up": [
+                0,
+                1,
+                0
+              ],
+              "obstructed": false
+            },
+            "player": {
+              "name": "Player",
+              "position": [
+                0,
+                0.9,
+                4
+              ],
+              "velocity": [
+                0,
+                0,
+                -3.5
+              ],
+              "grounded": true,
+              "against_wall": false
+            },
+            "world": {
+              "min": [
+                -30,
+                -1,
+                -30
+              ],
+              "max": [
+                30,
+                12,
+                30
+              ]
+            },
+            "game_paused": true
+          }
+        }
+      }
+    ],
+    "pose": [
+      {
+        "name": "a whole view",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "Player",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "a camera only",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          }
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "camera",
+          "pos": [
+            0,
+            1.7,
+            4
+          ],
+          "inside": [],
+          "floorY": null
+        }
+      },
+      {
+        "name": "player and world null",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": null,
+          "world": null,
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "camera",
+          "pos": [
+            0,
+            1.7,
+            4
+          ],
+          "inside": [],
+          "floorY": null
+        }
+      },
+      {
+        "name": "out of the world",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              -40,
+              4
+            ],
+            "velocity": [
+              0,
+              -20,
+              0
+            ],
+            "grounded": false,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "Player",
+          "pos": [
+            0,
+            -40,
+            4
+          ],
+          "inside": [],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "obstructed by a named object",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": true,
+            "obstructed_by": "Crate (2)"
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "Player",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [
+            "Crate (2)"
+          ],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "obstructed by something unnamed",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": true
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "Player",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [
+            "level geometry"
+          ],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "looking up",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0.6,
+              -0.8
+            ],
+            "up": [
+              0,
+              0.8,
+              0.6
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0.644,
+          "roll": 0,
+          "subject": "Player",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "turned to face -x",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              -1,
+              0,
+              0
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 1.571,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "Player",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "upside down",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              -1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 3.142,
+          "subject": "Player",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "a direction a little long is made unit",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1.5
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "Player",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "a name loses what a finding does not print",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Hero \"One\"",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "Hero One",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "unknown keys are ignored",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false,
+          "engine": "mine",
+          "extra": [
+            1,
+            2,
+            3
+          ]
+        },
+        "expect": {
+          "engine": "sdk",
+          "camera": [
+            0,
+            1.7,
+            4
+          ],
+          "yaw": 0,
+          "pitch": 0,
+          "roll": 0,
+          "subject": "Player",
+          "pos": [
+            0,
+            0.9,
+            4
+          ],
+          "inside": [],
+          "floorY": -1
+        }
+      },
+      {
+        "name": "the game paused itself",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": true
+        },
+        "expect": null
+      },
+      {
+        "name": "not an object: an array",
+        "view": [
+          {
+            "camera": {
+              "position": [
+                0,
+                1.7,
+                4
+              ],
+              "forward": [
+                0,
+                0,
+                -1
+              ],
+              "up": [
+                0,
+                1,
+                0
+              ],
+              "obstructed": false
+            },
+            "player": {
+              "name": "Player",
+              "position": [
+                0,
+                0.9,
+                4
+              ],
+              "velocity": [
+                0,
+                0,
+                -3.5
+              ],
+              "grounded": true,
+              "against_wall": false
+            },
+            "world": {
+              "min": [
+                -30,
+                -1,
+                -30
+              ],
+              "max": [
+                30,
+                12,
+                30
+              ]
+            },
+            "game_paused": false
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "not an object: a string",
+        "view": "view",
+        "expect": null
+      },
+      {
+        "name": "not an object: null",
+        "view": null,
+        "expect": null
+      },
+      {
+        "name": "no camera",
+        "view": {
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          }
+        },
+        "expect": null
+      },
+      {
+        "name": "a vector of two numbers",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "a number as a string",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              "0.9",
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "a coordinate above a million",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              1000000.5,
+              0,
+              0
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "a forward too short",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -0.4
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "an up too long",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              2.5,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "obstructed missing",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ]
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "grounded not a boolean",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": 1,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "a name of 65 characters",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "an empty name",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "a name with a newline",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Pla\nyer",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "a player that is a string",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": "Player",
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "a world with min above max",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              0,
+              5,
+              0
+            ],
+            "max": [
+              1,
+              1,
+              1
+            ]
+          },
+          "game_paused": false
+        },
+        "expect": null
+      },
+      {
+        "name": "game_paused as a string",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": "false"
+        },
+        "expect": null
+      },
+      {
+        "name": "over 4096 bytes",
+        "view": {
+          "camera": {
+            "position": [
+              0,
+              1.7,
+              4
+            ],
+            "forward": [
+              0,
+              0,
+              -1
+            ],
+            "up": [
+              0,
+              1,
+              0
+            ],
+            "obstructed": false
+          },
+          "player": {
+            "name": "Player",
+            "position": [
+              0,
+              0.9,
+              4
+            ],
+            "velocity": [
+              0,
+              0,
+              -3.5
+            ],
+            "grounded": true,
+            "against_wall": false
+          },
+          "world": {
+            "min": [
+              -30,
+              -1,
+              -30
+            ],
+            "max": [
+              30,
+              12,
+              30
+            ]
+          },
+          "game_paused": false,
+          "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "expect": null
+      }
+    ]
+  },
+  "frame": {
+    "about": "Game frames (PAUSE_HOOK_CONTRACT.md section 11). limits: the chunk size, the largest frame and side, and the capture guard. hello: the capabilities for each kind of SDK with and without a frame provider. requests: steps against a fresh core (start running, or paused by a pause request first) whose frame provider gives image (provider \"image\": width, height and length bytes where byte i is (i * 7 + 3) mod 256), gives nothing (\"nothing\"), throws (\"throws\"), never delivers (\"never\") or does not exist (\"none\"). delivery says when the provider hands its image back: \"immediate\" (inside the call), or \"after_frame\" (after the next engine frame of 16 ms real time); the harness runs frames of 16 ms until the answer is out, at most 2,100 ms. Each step sends request (params as given; capture has none) and checks expect: result a subset of the state; frame null, or its keys with chunk_length and chunk_sha256 standing for the decoded data; or error, the error code. base64: the encoding of data (bytes as hex). runner: the PNG the runner keeps for a one chunk answer (sha256, width, height), null when it drops the frame.",
+    "limits": {
+      "chunk_bytes": 36864,
+      "max_bytes": 16777216,
+      "max_side": 16384,
+      "capture_guard_ms": 2000
+    },
+    "hello": [
+      {
+        "name": "code first, handler and a frame provider",
+        "engine_clock": false,
+        "handler": true,
+        "view3d": false,
+        "frame": true,
+        "expect": {
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state",
+            "frame"
+          ]
+        }
+      },
+      {
+        "name": "code first, handler, view and frame providers",
+        "engine_clock": false,
+        "handler": true,
+        "view3d": true,
+        "frame": true,
+        "expect": {
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state",
+            "view3d",
+            "frame"
+          ]
+        }
+      },
+      {
+        "name": "code first, no handler, a frame provider is not offered",
+        "engine_clock": false,
+        "handler": false,
+        "view3d": false,
+        "frame": true,
+        "expect": {
+          "capabilities": []
+        }
+      },
+      {
+        "name": "code first, handler, no frame provider",
+        "engine_clock": false,
+        "handler": true,
+        "view3d": false,
+        "frame": false,
+        "expect": {
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state"
+          ]
+        }
+      },
+      {
+        "name": "engine, frames on",
+        "engine_clock": true,
+        "handler": false,
+        "view3d": false,
+        "frame": true,
+        "expect": {
+          "capabilities": [
+            "pause",
+            "resume",
+            "time_scale",
+            "advance",
+            "state",
+            "frame"
+          ]
+        }
+      }
+    ],
+    "requests": [
+      {
+        "name": "a small frame in one answer",
+        "start": "running",
+        "provider": "image",
+        "image": {
+          "width": 4,
+          "height": 3,
+          "length": 100
+        },
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "result": {
+                "paused": false,
+                "scale": 1
+              },
+              "frame": {
+                "id": 1,
+                "width": 4,
+                "height": 3,
+                "bytes": 100,
+                "offset": 0,
+                "chunk_length": 100,
+                "chunk_sha256": "5a2cda2351d1cdd9dd7957e57c0b3c8522451f25b6494569b7e94388c46f0980"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a frame taken while paused, after the next engine frame",
+        "start": "paused",
+        "provider": "image",
+        "image": {
+          "width": 4,
+          "height": 3,
+          "length": 100
+        },
+        "delivery": "after_frame",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "result": {
+                "paused": true,
+                "scale": 1
+              },
+              "frame": {
+                "id": 1,
+                "width": 4,
+                "height": 3,
+                "bytes": 100,
+                "offset": 0,
+                "chunk_length": 100,
+                "chunk_sha256": "5a2cda2351d1cdd9dd7957e57c0b3c8522451f25b6494569b7e94388c46f0980"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a large frame in three chunks",
+        "start": "paused",
+        "provider": "image",
+        "image": {
+          "width": 320,
+          "height": 200,
+          "length": 80000
+        },
+        "delivery": "after_frame",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "result": {
+                "paused": true
+              },
+              "frame": {
+                "id": 1,
+                "width": 320,
+                "height": 200,
+                "bytes": 80000,
+                "offset": 0,
+                "chunk_length": 36864,
+                "chunk_sha256": "a68ad3cbc9bb062b7721bd67df946ece10a06a9d69347aac8a9f5b76d13fd0db"
+              }
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 36864
+              }
+            },
+            "expect": {
+              "result": {
+                "paused": true
+              },
+              "frame": {
+                "id": 1,
+                "offset": 36864,
+                "chunk_length": 36864,
+                "chunk_sha256": "a68ad3cbc9bb062b7721bd67df946ece10a06a9d69347aac8a9f5b76d13fd0db"
+              }
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 73728
+              }
+            },
+            "expect": {
+              "result": {
+                "paused": true
+              },
+              "frame": {
+                "id": 1,
+                "offset": 73728,
+                "chunk_length": 6272,
+                "chunk_sha256": "4edd904615f439fa85def68c67da66bde4faaf8d3845e002eabf890edcae621b"
+              }
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 0
+              }
+            },
+            "expect": {
+              "result": {
+                "paused": true
+              },
+              "frame": {
+                "id": 1,
+                "offset": 0,
+                "chunk_length": 36864,
+                "chunk_sha256": "a68ad3cbc9bb062b7721bd67df946ece10a06a9d69347aac8a9f5b76d13fd0db"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a chunk at any offset inside the frame",
+        "start": "running",
+        "provider": "image",
+        "image": {
+          "width": 320,
+          "height": 200,
+          "length": 80000
+        },
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "frame": {
+                "id": 1,
+                "bytes": 80000,
+                "offset": 0,
+                "chunk_length": 36864,
+                "chunk_sha256": "a68ad3cbc9bb062b7721bd67df946ece10a06a9d69347aac8a9f5b76d13fd0db"
+              }
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 79999
+              }
+            },
+            "expect": {
+              "frame": {
+                "id": 1,
+                "offset": 79999,
+                "chunk_length": 1,
+                "chunk_sha256": "cbe5cfdf7c2118a9c3d78ef1d684f3afa089201352886449a06a6511cfef74a7"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a second capture replaces the first",
+        "start": "running",
+        "provider": "image",
+        "image": {
+          "width": 4,
+          "height": 3,
+          "length": 100
+        },
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "frame": {
+                "id": 1,
+                "bytes": 100,
+                "offset": 0,
+                "chunk_length": 100,
+                "chunk_sha256": "5a2cda2351d1cdd9dd7957e57c0b3c8522451f25b6494569b7e94388c46f0980"
+              }
+            }
+          },
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "frame": {
+                "id": 2,
+                "bytes": 100,
+                "offset": 0,
+                "chunk_length": 100,
+                "chunk_sha256": "5a2cda2351d1cdd9dd7957e57c0b3c8522451f25b6494569b7e94388c46f0980"
+              }
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 0
+              }
+            },
+            "expect": {
+              "error": -32602
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 2,
+                "offset": 0
+              }
+            },
+            "expect": {
+              "frame": {
+                "id": 2,
+                "offset": 0,
+                "chunk_length": 100,
+                "chunk_sha256": "5a2cda2351d1cdd9dd7957e57c0b3c8522451f25b6494569b7e94388c46f0980"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "chunks outside the frame or malformed",
+        "start": "running",
+        "provider": "image",
+        "image": {
+          "width": 4,
+          "height": 3,
+          "length": 100
+        },
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 0
+              }
+            },
+            "expect": {
+              "error": -32602
+            }
+          },
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "frame": {
+                "id": 1,
+                "bytes": 100,
+                "offset": 0,
+                "chunk_length": 100,
+                "chunk_sha256": "5a2cda2351d1cdd9dd7957e57c0b3c8522451f25b6494569b7e94388c46f0980"
+              }
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 100
+              }
+            },
+            "expect": {
+              "error": -32602
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": -1
+              }
+            },
+            "expect": {
+              "error": -32602
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 1.5
+              }
+            },
+            "expect": {
+              "error": -32602
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1
+              }
+            },
+            "expect": {
+              "error": -32602
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "offset": 0
+              }
+            },
+            "expect": {
+              "error": -32602
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": "1",
+                "offset": 0
+              }
+            },
+            "expect": {
+              "error": -32602
+            }
+          },
+          {
+            "request": {
+              "method": "frame",
+              "params": {
+                "id": 1,
+                "offset": 0
+              }
+            },
+            "expect": {
+              "frame": {
+                "id": 1,
+                "offset": 0,
+                "chunk_length": 100,
+                "chunk_sha256": "5a2cda2351d1cdd9dd7957e57c0b3c8522451f25b6494569b7e94388c46f0980"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "the provider gives nothing",
+        "start": "running",
+        "provider": "nothing",
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "result": {
+                "paused": false
+              },
+              "frame": null
+            }
+          }
+        ]
+      },
+      {
+        "name": "the provider throws",
+        "start": "paused",
+        "provider": "throws",
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "result": {
+                "paused": true
+              },
+              "frame": null
+            }
+          }
+        ]
+      },
+      {
+        "name": "the provider never delivers: null after the guard",
+        "start": "paused",
+        "provider": "never",
+        "delivery": "never",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "result": {
+                "paused": true
+              },
+              "frame": null
+            }
+          }
+        ]
+      },
+      {
+        "name": "an image wider than the limit",
+        "start": "running",
+        "provider": "image",
+        "image": {
+          "width": 16385,
+          "height": 2,
+          "length": 100
+        },
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "frame": null
+            }
+          }
+        ]
+      },
+      {
+        "name": "an image with no pixels",
+        "start": "running",
+        "provider": "image",
+        "image": {
+          "width": 0,
+          "height": 2,
+          "length": 100
+        },
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "frame": null
+            }
+          }
+        ]
+      },
+      {
+        "name": "an empty image",
+        "start": "running",
+        "provider": "image",
+        "image": {
+          "width": 4,
+          "height": 3,
+          "length": 0
+        },
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "frame": null
+            }
+          }
+        ]
+      },
+      {
+        "name": "no frame provider: the method is unknown",
+        "start": "running",
+        "provider": "none",
+        "delivery": "immediate",
+        "steps": [
+          {
+            "request": {
+              "method": "frame"
+            },
+            "expect": {
+              "error": -32601
+            }
+          }
+        ]
+      }
+    ],
+    "base64": [
+      {
+        "bytes_hex": "",
+        "base64": ""
+      },
+      {
+        "bytes_hex": "66",
+        "base64": "Zg=="
+      },
+      {
+        "bytes_hex": "666f",
+        "base64": "Zm8="
+      },
+      {
+        "bytes_hex": "666f6f",
+        "base64": "Zm9v"
+      },
+      {
+        "bytes_hex": "00ff10",
+        "base64": "AP8Q"
+      },
+      {
+        "bytes_hex": "fbff",
+        "base64": "+/8="
+      },
+      {
+        "bytes_hex": "89504e470d0a1a0a",
+        "base64": "iVBORw0KGgo="
+      }
+    ],
+    "runner": [
+      {
+        "name": "a whole PNG in one chunk",
+        "answer": {
+          "id": 1,
+          "width": 3,
+          "height": 2,
+          "bytes": 86,
+          "offset": 0,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR4nGNgYDgRwHBiAcMJBoaKEwEVJxZUnAAAQiwH+SggQlEAAAAASUVORK5CYII="
+        },
+        "expect": {
+          "png_sha256": "0e4fd5737074f7837415278560b5b22af8b711318cc1db3f1be98a5b272894ec",
+          "width": 3,
+          "height": 2
+        }
+      },
+      {
+        "name": "no frame right now",
+        "answer": null,
+        "expect": null
+      },
+      {
+        "name": "data that is not base64",
+        "answer": {
+          "id": 1,
+          "width": 3,
+          "height": 2,
+          "bytes": 86,
+          "offset": 0,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR4nGNgYDgRwHBiAcMJBoaKEwEVJxZUnAAAQiwH+SggQlEAAAAASUVORK5C!!!!"
+        },
+        "expect": null
+      },
+      {
+        "name": "fewer bytes than it said",
+        "answer": {
+          "id": 1,
+          "width": 3,
+          "height": 2,
+          "bytes": 91,
+          "offset": 0,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR4nGNgYDgRwHBiAcMJBoaKEwEVJxZUnAAAQiwH+SggQlEAAAAASUVORK5CYII="
+        },
+        "expect": null
+      },
+      {
+        "name": "not a PNG",
+        "answer": {
+          "id": 1,
+          "width": 3,
+          "height": 2,
+          "bytes": 100,
+          "offset": 0,
+          "data": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4/wYNFBsiKTA3PkVMU1phaG92fYSLkpmgp661vMPK0djf5u30+wIJEBceJSwzOkFIT1ZdZGtyeYCHjpWco6qxuA=="
+        },
+        "expect": null
+      },
+      {
+        "name": "a size that is not the PNG's",
+        "answer": {
+          "id": 1,
+          "width": 4,
+          "height": 2,
+          "bytes": 86,
+          "offset": 0,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR4nGNgYDgRwHBiAcMJBoaKEwEVJxZUnAAAQiwH+SggQlEAAAAASUVORK5CYII="
+        },
+        "expect": null
+      },
+      {
+        "name": "more bytes than the limit",
+        "answer": {
+          "id": 1,
+          "width": 3,
+          "height": 2,
+          "bytes": 16777217,
+          "offset": 0,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR4nGNgYDgRwHBiAcMJBoaKEwEVJxZUnAAAQiwH+SggQlEAAAAASUVORK5CYII="
+        },
+        "expect": null
+      },
+      {
+        "name": "an id that is not a positive integer",
+        "answer": {
+          "id": 0,
+          "width": 3,
+          "height": 2,
+          "bytes": 86,
+          "offset": 0,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR4nGNgYDgRwHBiAcMJBoaKEwEVJxZUnAAAQiwH+SggQlEAAAAASUVORK5CYII="
+        },
+        "expect": null
+      },
+      {
+        "name": "a first answer that does not start at 0",
+        "answer": {
+          "id": 1,
+          "width": 3,
+          "height": 2,
+          "bytes": 86,
+          "offset": 1,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR4nGNgYDgRwHBiAcMJBoaKEwEVJxZUnAAAQiwH+SggQlEAAAAASUVORK5CYII="
+        },
+        "expect": null
+      },
+      {
+        "name": "no width",
+        "answer": {
+          "id": 1,
+          "height": 2,
+          "bytes": 86,
+          "offset": 0,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR4nGNgYDgRwHBiAcMJBoaKEwEVJxZUnAAAQiwH+SggQlEAAAAASUVORK5CYII="
+        },
+        "expect": null
+      }
+    ]
   }
 }

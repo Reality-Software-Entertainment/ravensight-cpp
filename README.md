@@ -1096,6 +1096,81 @@ playtest.set_view_provider([&]() -> std::optional<ravensight::View3d> {
   no view. Numbers are rounded to 3 decimals, names lose control characters
   and are cut to 64 characters. A provider that throws answers no view.
 
+### Game frames for the playtest
+
+The playtest runner has to see your game. It can take a screenshot of the
+window, but on some systems that needs a permission the person running the
+playtest may not have given. Your game can hand the runner its own frames
+instead: register a frame provider next to the time handler, before the
+first `tick`.
+
+There are two forms. `set_frame_provider` answers at once: it returns a
+`ravensight::Frame` (the PNG's width, height and bytes) or `std::nullopt`.
+`set_deferred_frame_provider` is for a game that can only read its screen
+later in its frame loop, after drawing: the SDK hands it a callback, and the
+game calls that callback once with the frame when it has it. The answer goes
+to the runner on the next `tick`.
+
+With raylib, read the screen after drawing and before `EndDrawing`:
+
+```cpp
+#include <raylib.h>
+#include <rlgl.h>
+#include <ravensight/playtest_control.hpp>
+
+std::optional<ravensight::Frame> read_screen() {
+    rlDrawRenderBatchActive();   // draw what raylib has batched so far
+    Image image = LoadImageFromScreen();
+    int size = 0;
+    unsigned char* png = ExportImageToMemory(image, ".png", &size);
+    std::optional<ravensight::Frame> frame;
+    if (png && size > 0) frame = ravensight::Frame{image.width, image.height, {png, png + size}};
+    if (png) MemFree(png);
+    UnloadImage(image);
+    return frame;
+}
+
+ravensight::FrameCallback frame_wanted;
+playtest.set_deferred_frame_provider([&](ravensight::FrameCallback deliver) {
+    frame_wanted = std::move(deliver);   // the runner asked: send the next drawn frame
+});
+
+while (!WindowShouldClose()) {
+    playtest.tick(GetFrameTime() * 1000.0);
+    update(GetFrameTime() * playtest.time_scale());
+    BeginDrawing();
+    draw_game();
+    if (frame_wanted) {
+        auto deliver = std::move(frame_wanted);
+        frame_wanted = nullptr;
+        deliver(read_screen());
+    }
+    EndDrawing();
+}
+```
+
+* raylib keeps shapes and text in a batch until `EndDrawing`, so without
+  `rlDrawRenderBatchActive()` the image shows only the cleared background.
+* Your game keeps drawing while the runner holds it paused, so frames work
+  while paused and taking one does not run game time.
+* Send the whole drawable area at its pixel size, as the player sees it. On
+  a high density display with `FLAG_WINDOW_HIGHDPI` that is the render size
+  (for example 1280 by 720 for a 640 by 360 window), which
+  `LoadImageFromScreen` already gives.
+* The runner asks only when the hello offered frames: a provider was
+  registered when the game connected and a time handler was registered too
+  (a game the runner cannot pause offers nothing). Pass an empty function to
+  switch frames off. Registering one form replaces the other.
+* The SDK sends no frame when the provider gives nothing, throws, gives an
+  image with a side outside 1 to 16,384 pixels, no bytes or more than
+  16,777,216 bytes, or when a deferred provider has not answered within 2,000
+  ms of the real time passed to `tick`. A callback called after that, or
+  called twice, is ignored.
+* Call the callback on the game thread, the thread that calls `tick`.
+* Only the local runner that launched the game reads the frames, over the
+  same loopback channel, in pieces of 36,864 bytes. Nothing is sent to
+  Ravensight, and no frame is taken unless the runner asks.
+
 ## License
 
 MIT. Copyright 2026 Reality Software Entertainment.

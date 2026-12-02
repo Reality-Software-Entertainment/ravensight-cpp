@@ -20,10 +20,12 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ravensight {
 
@@ -77,6 +79,23 @@ struct View3d {
     bool game_paused = false;
 };
 
+/// One rendered frame for the playtest runner (contract section 11): the
+/// whole drawable area of the game's window at its pixel size, as the player
+/// sees it, encoded as PNG. Read only by the local runner that launched the
+/// game; nothing is sent to Ravensight.
+struct Frame {
+    /// The PNG's own size in pixels, 1 to 16384 each.
+    int width = 0;
+    int height = 0;
+    /// The PNG file's bytes, 1 to 16,777,216 of them.
+    std::vector<std::uint8_t> png;
+};
+
+/// Hands a frame back to the SDK later (std::nullopt for none). Call it once,
+/// on the thread that calls tick(); later calls, and a call after the
+/// 2,000 ms capture guard has run out, are ignored.
+using FrameCallback = std::function<void(std::optional<Frame>)>;
+
 class PlaytestControl {
 public:
     /// Checks the environment once. Not active: every method is a no-op and
@@ -105,6 +124,26 @@ public:
     /// runner cannot pause offers no view). An empty function switches the
     /// view off.
     void set_view_provider(std::function<std::optional<View3d>()> provider);
+
+    /// Opt in to game frames: the runner sees the game through PNGs the game
+    /// takes itself, with no screen capture permission. The provider returns
+    /// the frame now, or std::nullopt when there is none; a provider that
+    /// throws answers no frame. Called on the game thread from tick(), only
+    /// when the runner asks for a frame. Register it before the first tick()
+    /// (with a time handler: a game the runner cannot pause offers no
+    /// frames). An empty function switches frames off. Replaces a deferred
+    /// provider.
+    void set_frame_provider(std::function<std::optional<Frame>()> provider);
+
+    /// The same, for a game that can only read its frame later in its frame
+    /// loop (after drawing): the provider is called from tick() with a
+    /// callback, and the game calls that callback once, on the game thread,
+    /// with the PNG (or std::nullopt) when it has it. The runner's answer
+    /// goes out on the next tick() after the callback, or with no frame when
+    /// 2,000 ms of real time (as passed to tick()) go by without one. Calling
+    /// the callback inside the provider answers at once. Replaces an
+    /// immediate provider; an empty function switches frames off.
+    void set_deferred_frame_provider(std::function<void(FrameCallback)> provider);
 
     /// Call once a frame on the game thread with the real milliseconds since
     /// the last frame. scaled_ms is the game time the frame ran, when the

@@ -161,10 +161,11 @@ struct PlaytestControl::Impl {
         int one = 1;
         setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
         // Plain C++ has no engine clock: "callback" with a handler, else "none".
-        // The 3D view is offered only with a provider registered now, and never by a "none" hello.
+        // The 3D view and frames are offered only with a provider registered now, and never by a "none" hello.
         const playtest::HelloMode mode = playtest::HelloModeFor(false, static_cast<bool>(handler), unscaled_time_stops,
-                                                                static_cast<bool>(core->ViewProvider));
-        channel->SayHello("cpp", RAVENSIGHT_VERSION, engine, mode.PauseMode, mode.Unscaled, mode.Capable, mode.OfferView3d);
+                                                                static_cast<bool>(core->ViewProvider), core->OffersFrame());
+        channel->SayHello("cpp", RAVENSIGHT_VERSION, engine, mode.PauseMode, mode.Unscaled, mode.Capable, mode.OfferView3d,
+                          mode.OfferFrame);
     }
 
     // Reads everything waiting; false when the runner went away.
@@ -251,6 +252,16 @@ void PlaytestControl::set_time_handler(std::function<bool(double)> handler, bool
 
 void PlaytestControl::set_view_provider(std::function<std::optional<View3d>()> provider) {
     impl_->core->ViewProvider = std::move(provider);
+}
+
+void PlaytestControl::set_frame_provider(std::function<std::optional<Frame>()> provider) {
+    impl_->core->DeferredFrameProvider = nullptr;
+    impl_->core->FrameProvider = std::move(provider);
+}
+
+void PlaytestControl::set_deferred_frame_provider(std::function<void(FrameCallback)> provider) {
+    impl_->core->FrameProvider = nullptr;
+    impl_->core->DeferredFrameProvider = std::move(provider);
 }
 
 void PlaytestControl::tick(double real_ms, double scaled_ms) { impl_->tick(real_ms, scaled_ms); }

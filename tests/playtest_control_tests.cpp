@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <stdexcept>
@@ -588,6 +589,278 @@ RS_TEST(pause_hook_view3d_public_api) {
     CHECK(off.closed());
 }
 
+// --- Game frames (contract section 11, vectors frame) --------------------------
+
+namespace {
+
+const Json* frame_vectors(const Json& v) { return v.Get("frame"); }
+
+// The vectors' image: width, height and length bytes where byte i is (i * 7 + 3) mod 256.
+Frame test_image(const Json* image) {
+    Frame f;
+    f.width = int(image->Get("width")->N);
+    f.height = int(image->Get("height")->N);
+    const std::size_t length = std::size_t(image->Get("length")->N);
+    f.png.resize(length);
+    for (std::size_t i = 0; i < length; ++i) f.png[i] = std::uint8_t((i * 7 + 3) % 256);
+    return f;
+}
+
+std::string hex_of(const std::string& bytes) {
+    static const char digits[] = "0123456789abcdef";
+    std::string out;
+    for (unsigned char c : bytes) { out += digits[c >> 4]; out += digits[c & 15]; }
+    return out;
+}
+
+// Strict standard base64 back to bytes; nullopt for anything else.
+std::optional<std::string> unbase64(const std::string& text) {
+    if (text.size() % 4 != 0) return std::nullopt;
+    auto value = [](char c) -> int {
+        if (c >= 'A' && c <= 'Z') return c - 'A';
+        if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+        if (c >= '0' && c <= '9') return c - '0' + 52;
+        if (c == '+') return 62;
+        if (c == '/') return 63;
+        return -1;
+    };
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); i += 4) {
+        const bool last = i + 4 == text.size();
+        int v[4];
+        int pad = 0;
+        for (int k = 0; k < 4; ++k) {
+            const char c = text[i + std::size_t(k)];
+            if (c == '=' && last && k >= 2) { v[k] = 0; ++pad; continue; }
+            if (pad) return std::nullopt;
+            v[k] = value(c);
+            if (v[k] < 0) return std::nullopt;
+        }
+        const unsigned n = (unsigned(v[0]) << 18) | (unsigned(v[1]) << 12) | (unsigned(v[2]) << 6) | unsigned(v[3]);
+        out += char((n >> 16) & 255);
+        if (pad < 2) out += char((n >> 8) & 255);
+        if (pad < 1) out += char(n & 255);
+    }
+    return out;
+}
+
+// One answer against a step's expect (result subset; frame null, or its keys with
+// chunk_length and chunk_sha256 for the decoded data; or error). A chunk
+// carries only id, offset and data.
+bool frame_answer_ok(const std::optional<Json>& answer, const Json& expect) {
+    if (!answer) return false;
+    if (expect.Has("error")) return answer->Has("error") && same(*answer->Get("error")->Get("code"), *expect.Get("error"));
+    const Json* result = answer->Get("result");
+    if (!result || !result->IsObj()) return false;
+    if (expect.Has("result") && !subset(*result, *expect.Get("result"))) return false;
+    const Json* got = result->Get("frame");
+    const Json* want = expect.Get("frame");
+    if (!got || !want) return false;
+    if (want->K == Json::Kind::Null) return got->K == Json::Kind::Null;
+    if (!got->IsObj() || !got->Get("data") || got->Get("data")->K != Json::Kind::String) return false;
+    for (const auto& kv : want->O) {
+        if (kv.first == "chunk_length" || kv.first == "chunk_sha256") continue;
+        const Json* v = got->Get(kv.first);
+        if (!v || !same(*v, kv.second)) return false;
+    }
+    const auto bytes = unbase64(got->Get("data")->S);
+    if (!bytes) return false;
+    if (want->Has("chunk_length") && double(bytes->size()) != want->Get("chunk_length")->N) return false;
+    if (want->Has("chunk_sha256") && detail::sha256_hex(*bytes) != want->Get("chunk_sha256")->S) return false;
+    if (!want->Has("bytes") && got->O.size() != 3) return false;
+    return true;
+}
+
+Json frame_request(long long id, const Json& request) {
+    Json r = Json::Obj();
+    r["jsonrpc"] = Json::Str("2.0");
+    r["id"] = Json::Num(double(id));
+    r["method"] = request.Get("method") ? *request.Get("method") : Json::Str("frame");
+    if (request.Has("params")) r["params"] = *request.Get("params");
+    return r;
+}
+
+// Runs one requests row. deferred: an "image", "nothing" or "throws" provider
+// with immediate delivery is registered in the deferred form, calling the
+// callback inside the provider, so both forms answer every immediate row.
+bool run_frame_row(const Json& c, bool deferred) {
+    playtest::TimeCore core;
+    const std::string provider = c.Get("provider")->S;
+    const std::string delivery = c.Get("delivery")->S;
+    std::optional<Frame> image;
+    if (provider == "image") image = test_image(c.Get("image"));
+    FrameCallback held;
+    int calls = 0;
+    if (provider == "none") {
+    } else if (delivery == "immediate" && !deferred) {
+        if (provider == "throws") core.FrameProvider = [&]() -> std::optional<Frame> { ++calls; throw std::runtime_error("no frame"); };
+        else core.FrameProvider = [&] { ++calls; return image; };
+    } else {
+        core.DeferredFrameProvider = [&](FrameCallback deliver) {
+            ++calls;
+            if (provider == "throws") throw std::runtime_error("no frame");
+            if (delivery == "immediate") deliver(image);
+            else held = std::move(deliver);  // after_frame: delivered below; never: kept and dropped
+        };
+    }
+    if (c.Get("start")->S == "paused") core.Handle(*playtest::ParseJson(kPause));
+    long long id = 10;
+    for (const Json& step : c.Get("steps")->A) {
+        const Json before = core.State();
+        std::optional<Json> answer = core.Handle(frame_request(id, *step.Get("request")));
+        double waited = 0;
+        while (!answer && waited <= 2100) {
+            core.Frame(16);
+            waited += 16;
+            for (const Json& line : core.Take())
+                if (line.Has("id")) answer = line;
+            if (held && delivery == "after_frame") {
+                FrameCallback deliver = std::move(held);
+                held = nullptr;
+                deliver(image);
+            }
+        }
+        if (delivery == "never" && answer && waited < playtest::FrameCaptureGuardMs) return false;
+        if (!answer || !same(*answer->Get("id"), Json::Num(double(id)))) return false;
+        if (!frame_answer_ok(answer, *step.Get("expect"))) return false;
+        // Nothing changes the pause or the scale.
+        if (core.Paused != before.Get("paused")->B || core.Scale != before.Get("scale")->N) return false;
+        ++id;
+    }
+    if (provider == "none" && calls != 0) return false;
+    // A late callback after the guard lands nowhere.
+    if (held) {
+        held(image);
+        core.Frame(16);
+        if (!core.Take().empty()) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+RS_TEST(pause_hook_frame_limits) {
+    Json v = vectors();
+    const Json* limits = frame_vectors(v) ? frame_vectors(v)->Get("limits") : nullptr;
+    REQUIRE(limits != nullptr);
+    CHECK_EQ(limits->Get("chunk_bytes")->N, double(playtest::FrameChunkBytes));
+    CHECK_EQ(limits->Get("max_bytes")->N, double(playtest::FrameMaxBytes));
+    CHECK_EQ(limits->Get("max_side")->N, double(playtest::FrameMaxSide));
+    CHECK_EQ(limits->Get("capture_guard_ms")->N, playtest::FrameCaptureGuardMs);
+}
+
+RS_TEST(pause_hook_frame_hello) {
+    Json v = vectors();
+    REQUIRE(frame_vectors(v) != nullptr);
+    int checked = 0;
+    for (const Json& c : frame_vectors(v)->Get("hello")->A) {
+        ++checked;
+        const playtest::HelloMode mode = playtest::HelloModeFor(c.Get("engine_clock")->B, c.Get("handler")->B, false,
+                                                                c.Get("view3d")->B, c.Get("frame")->B);
+        std::vector<std::string> sent;
+        playtest::Channel ch(std::string(64, 'a'), "run_1", std::string(64, 'b'), std::make_shared<playtest::TimeCore>(),
+                             [&](const std::string& l) { sent.push_back(l); });
+        ch.SayHello("cpp", "test", "host", mode.PauseMode, mode.Unscaled, mode.Capable, mode.OfferView3d, mode.OfferFrame);
+        auto hello = playtest::ParseJson(sent.back().substr(0, sent.back().size() - 1));
+        REQUIRE(hello.has_value());
+        const bool ok = deep_same(*hello->Get("params")->Get("capabilities"), *c.Get("expect")->Get("capabilities"));
+        if (!CHECK(ok)) std::printf("    case: %s\n", c.Get("name")->S.c_str());
+    }
+    CHECK_EQ(checked, 5);
+}
+
+RS_TEST(pause_hook_frame_requests) {
+    Json v = vectors();
+    REQUIRE(frame_vectors(v) != nullptr);
+    int checked = 0;
+    for (const Json& c : frame_vectors(v)->Get("requests")->A) {
+        ++checked;
+        if (!CHECK(run_frame_row(c, false))) std::printf("    case: %s\n", c.Get("name")->S.c_str());
+        const std::string provider = c.Get("provider")->S;
+        if (c.Get("delivery")->S == "immediate" && provider != "none")
+            if (!CHECK(run_frame_row(c, true))) std::printf("    case (deferred form): %s\n", c.Get("name")->S.c_str());
+    }
+    CHECK(checked >= 13);
+}
+
+RS_TEST(pause_hook_frame_base64) {
+    Json v = vectors();
+    REQUIRE(frame_vectors(v) != nullptr);
+    int checked = 0;
+    for (const Json& c : frame_vectors(v)->Get("base64")->A) {
+        ++checked;
+        const std::string bytes = playtest::Detail::HexDecode(c.Get("bytes_hex")->S);
+        const std::string got = playtest::Base64(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+        if (!CHECK_EQ(got, c.Get("base64")->S)) std::printf("    case: %s\n", c.Get("bytes_hex")->S.c_str());
+        auto back = unbase64(got);
+        CHECK(back && hex_of(*back) == c.Get("bytes_hex")->S);
+    }
+    CHECK(checked >= 7);
+}
+
+RS_TEST(pause_hook_frame_rearms_the_watchdog) {
+    // Both forms re-arm the watchdog while paused, as state does; a bad chunk does not.
+    playtest::TimeCore core;
+    Frame image;
+    image.width = 2;
+    image.height = 2;
+    image.png.assign(50, 1);
+    core.FrameProvider = [&] { return std::optional<Frame>(image); };
+    core.Handle(*playtest::ParseJson("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"pause\",\"params\":{\"timeout_ms\":1000}}"));
+    core.Frame(900);
+    auto a = core.Handle(*playtest::ParseJson("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"frame\"}"));
+    CHECK(a && a->Get("result")->Get("frame")->IsObj());
+    core.Frame(900);
+    CHECK(core.Paused && core.Take().empty());
+    auto b = core.Handle(*playtest::ParseJson("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"frame\",\"params\":{\"id\":1,\"offset\":10}}"));
+    CHECK(b && b->Get("result")->Get("frame")->Get("data")->S.size() == 56);
+    core.Frame(900);
+    CHECK(core.Paused && core.Take().empty());
+    auto bad = core.Handle(*playtest::ParseJson("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"frame\",\"params\":{\"id\":2,\"offset\":0}}"));
+    CHECK(bad && bad->Has("error"));
+    core.Frame(200);
+    auto notes = core.Take();
+    CHECK(!core.Paused && notes.size() == 1 && notes[0].Get("method")->S == "auto_resumed");
+    // Neither form moves the clock.
+    CHECK_EQ(core.ClockMs, 0.0);
+}
+
+RS_TEST(pause_hook_frame_holds_later_requests) {
+    // A deferred capture holds later requests and answers them after it, in order.
+    auto core = std::make_shared<playtest::TimeCore>();
+    FrameCallback held;
+    core->DeferredFrameProvider = [&](FrameCallback deliver) { held = std::move(deliver); };
+    std::vector<std::string> sent;
+    playtest::Channel ch(std::string(64, 'a'), "run_1", std::string(64, 'b'), core, [&](const std::string& l) { sent.push_back(l); });
+    ch.Authenticated = true;
+    ch.Receive("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"frame\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"state\"}\n");
+    ch.Tick(16);
+    CHECK(sent.empty() && held);
+    ch.Tick(16);
+    CHECK(sent.empty());
+    Frame image;
+    image.width = 1;
+    image.height = 1;
+    image.png.assign(3, 0xab);
+    held(image);
+    held(std::nullopt);  // a second call is ignored
+    ch.Tick(16);
+    REQUIRE(sent.size() == 2);
+    CHECK(sent[0].find("\"id\":1,") != std::string::npos && sent[0].find("\"data\":\"q6ur\"") != std::string::npos);
+    CHECK(sent[1].find("\"id\":2,") != std::string::npos);
+}
+
+RS_TEST(pause_hook_frame_public_api) {
+    PlaytestControlOptions options;
+    options.playtest_control = false;
+    PlaytestControl off(options);
+    off.set_frame_provider([] { return std::optional<Frame>(); });
+    off.set_deferred_frame_provider([](FrameCallback deliver) { deliver(std::nullopt); });
+    off.set_frame_provider(nullptr);
+    off.tick(16);
+    CHECK(off.closed());
+}
+
 RS_TEST(pause_hook_inactive_without_environment) {
     PlaytestControlOptions options;
     options.playtest_control = false;
@@ -744,6 +1017,88 @@ RS_TEST(pause_hook_loopback_pause_and_advance) {
     REQUIRE(!applied.empty());
     CHECK_EQ(applied.front(), 0.0);
     CHECK_EQ(applied.back(), 1.0);
+}
+
+RS_TEST(pause_hook_loopback_frame_capture_and_chunks) {
+    FakeRunner runner;
+    set_env(runner.control());
+    PlaytestControl game;
+    clear_env();
+    REQUIRE(game.active());
+    game.set_time_handler([](double) { return true; });
+    // A deferred provider, as a game that reads its screen after drawing: the
+    // callback is kept and called later in the frame loop.
+    Frame image;
+    image.width = 64;
+    image.height = 32;
+    image.png.resize(50000);
+    for (std::size_t i = 0; i < image.png.size(); ++i) image.png[i] = std::uint8_t((i * 13 + 5) % 251);
+    FrameCallback pending;
+    game.set_deferred_frame_provider([&](FrameCallback deliver) { pending = std::move(deliver); });
+
+    std::atomic<int> stage{0};
+    std::string hello_line, capture_answer, chunk_answer, bad_chunk;
+    std::thread thread([&] {
+        int fd = ::accept(runner.listener, nullptr, nullptr);
+        timeval tv{5, 0};
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        std::string buffer, line;
+        if (!FakeRunner::read_line(fd, buffer, hello_line)) { ::close(fd); stage = -1; return; }
+        auto hello = playtest::ParseJson(hello_line);
+        const std::string gc = hello ? hello->Get("params")->Get("game_challenge")->S : "";
+        const std::string rc = detail::random_hex(32);
+        Json answer = Json::Obj();
+        answer["jsonrpc"] = Json::Str("2.0");
+        answer["id"] = Json::Num(0);
+        answer["result"]["protocol"] = Json::Num(1);
+        answer["result"]["runner_proof"] = Json::Str(playtest::Proof(runner.nonce, "runner", gc));
+        answer["result"]["runner_challenge"] = Json::Str(rc);
+        FakeRunner::write_line(fd, playtest::WriteJson(answer));
+        FakeRunner::read_line(fd, buffer, line);  // hello_proof
+        FakeRunner::write_line(fd, kPause);
+        FakeRunner::read_line(fd, buffer, line);
+        FakeRunner::write_line(fd, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"frame\"}");
+        FakeRunner::read_line(fd, buffer, capture_answer);
+        FakeRunner::write_line(fd, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"frame\",\"params\":{\"id\":1,\"offset\":36864}}");
+        FakeRunner::read_line(fd, buffer, chunk_answer);
+        FakeRunner::write_line(fd, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"frame\",\"params\":{\"id\":1,\"offset\":50000}}");
+        FakeRunner::read_line(fd, buffer, bad_chunk);
+        stage = 1;
+        while (stage.load() == 1) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        ::close(fd);
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (stage.load() == 0 && std::chrono::steady_clock::now() < deadline) {
+        game.tick(10.0);
+        if (pending) {  // "drawn": hand the frame back after the tick that asked
+            FrameCallback deliver = std::move(pending);
+            pending = nullptr;
+            deliver(image);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK_EQ(stage.load(), 1);
+    CHECK(hello_line.find("\"state\",\"frame\"]") != std::string::npos);
+    auto cap = playtest::ParseJson(capture_answer);
+    auto chunk = playtest::ParseJson(chunk_answer);
+    auto bad = playtest::ParseJson(bad_chunk);
+    const Json* f1 = cap && cap->Get("result") ? cap->Get("result")->Get("frame") : nullptr;
+    const Json* f2 = chunk && chunk->Get("result") ? chunk->Get("result")->Get("frame") : nullptr;
+    REQUIRE(f1 && f1->IsObj() && f2 && f2->IsObj());
+    CHECK(cap->Get("result")->Get("paused")->B);
+    CHECK_EQ(f1->Get("id")->N, 1.0);
+    CHECK_EQ(f1->Get("width")->N, 64.0);
+    CHECK_EQ(f1->Get("height")->N, 32.0);
+    CHECK_EQ(f1->Get("bytes")->N, 50000.0);
+    auto first = unbase64(f1->Get("data")->S);
+    auto second = unbase64(f2->Get("data")->S);
+    REQUIRE(first && second);
+    CHECK_EQ(*first + *second, std::string(image.png.begin(), image.png.end()));
+    CHECK(bad && bad->Get("error") && bad->Get("error")->Get("code")->N == -32602);
+    CHECK_EQ(game.time_scale(), 0.0);  // still paused
+    stage = 2;
+    CHECK(tick_until(game, [&] { return game.closed(); }));
+    thread.join();
 }
 
 RS_TEST(pause_hook_loopback_bad_proof_closes) {
