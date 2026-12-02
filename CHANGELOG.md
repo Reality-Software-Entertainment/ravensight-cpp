@@ -6,6 +6,13 @@ All notable changes to this library are documented here.
 
 ### Added
 
+* An opt-in 3D view for the playtest: `PlaytestControl::set_view_provider`
+  with `ravensight::View3d` (camera, optional player and level bounds, in
+  metres with Y up). With a provider and a time handler the hello offers
+  `view3d`, and a `state` request with `view3d: true` answers the checked,
+  rounded view, or `null` when there is none or the provider throws. Read
+  only by the local runner; nothing is sent to Ravensight. Checked against
+  the `view3d` section of `pause-hook-vectors.json`.
 * The playtest pause hook: `ravensight::PlaytestControl`
   (`<ravensight/playtest_control.hpp>`). During a playtest run it lets the
   runner pause, slow down or step the game's clock between the playtester's

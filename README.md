@@ -1057,6 +1057,45 @@ while (running) {
 * Not thread safe: construct it, register the handler and call `tick` on
   the game thread.
 
+### 3D view for the playtest
+
+The playtest runner can check a 3D game for the player stuck on geometry or
+falling out of the world, the camera inside a wall or upside down, and moves
+that go nowhere. It needs your game's own numbers, so this is opt in: register
+a view provider next to the time handler, before the first `tick`.
+
+```cpp
+playtest.set_view_provider([&]() -> std::optional<ravensight::View3d> {
+    if (!camera) return std::nullopt;            // no 3D view right now
+    ravensight::View3d view;
+    view.camera_position = {cam.x, cam.y, cam.z};
+    view.camera_forward = {fwd.x, fwd.y, fwd.z}; // any length, sent as unit
+    view.camera_up = {up.x, up.y, up.z};
+    view.obstructed = camera_inside_geometry();  // solid within the near plane
+    view.obstructed_by = "Wall_03";              // optional
+    view.player = ravensight::View3dPlayer{"Player", {px, py, pz}, {vx, vy, vz},
+                                           /* grounded = */ true, /* against_wall = */ false};
+    view.world = ravensight::View3dWorld{{-30, -1, -30}, {30, 12, 30}};  // optional level bounds
+    view.game_paused = pause_menu_open;          // your own pause, not the runner's
+    return view;
+});
+```
+
+* Metres, with Y up. `player` and `world` are optional; without `world`
+  there is no "fell out of the world" check.
+* The runner asks only when the hello offered the view: a provider was
+  registered when the game connected and a time handler was registered too
+  (a game the runner cannot pause offers nothing). Pass an empty function to
+  switch the view off.
+* Only the local runner that launched the game reads it, over the same
+  loopback channel. Nothing is sent to Ravensight, and nothing is read on its
+  own: the provider runs on the game thread inside `tick`, only when the
+  runner asks.
+* The SDK checks what you return: a view with a number that is not finite or
+  is above 1,000,000 in size, or a direction shorter than 0.000001, is sent as
+  no view. Numbers are rounded to 3 decimals, names lose control characters
+  and are cut to 64 characters. A provider that throws answers no view.
+
 ## License
 
 MIT. Copyright 2026 Reality Software Entertainment.

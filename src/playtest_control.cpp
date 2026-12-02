@@ -161,8 +161,10 @@ struct PlaytestControl::Impl {
         int one = 1;
         setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
         // Plain C++ has no engine clock: "callback" with a handler, else "none".
-        const playtest::HelloMode mode = playtest::HelloModeFor(false, static_cast<bool>(handler), unscaled_time_stops);
-        channel->SayHello("cpp", RAVENSIGHT_VERSION, engine, mode.PauseMode, mode.Unscaled, mode.Capable);
+        // The 3D view is offered only with a provider registered now, and never by a "none" hello.
+        const playtest::HelloMode mode = playtest::HelloModeFor(false, static_cast<bool>(handler), unscaled_time_stops,
+                                                                static_cast<bool>(core->ViewProvider));
+        channel->SayHello("cpp", RAVENSIGHT_VERSION, engine, mode.PauseMode, mode.Unscaled, mode.Capable, mode.OfferView3d);
     }
 
     // Reads everything waiting; false when the runner went away.
@@ -245,6 +247,10 @@ PlaytestControl::~PlaytestControl() {
 void PlaytestControl::set_time_handler(std::function<bool(double)> handler, bool unscaled_time_stops) {
     impl_->handler = std::move(handler);
     impl_->unscaled_time_stops = unscaled_time_stops;
+}
+
+void PlaytestControl::set_view_provider(std::function<std::optional<View3d>()> provider) {
+    impl_->core->ViewProvider = std::move(provider);
 }
 
 void PlaytestControl::tick(double real_ms, double scaled_ms) { impl_->tick(real_ms, scaled_ms); }

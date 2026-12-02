@@ -6,8 +6,10 @@
 // proofs and every answer the game must refuse. Then the real class over a
 // loopback socket against a small fake runner (POSIX only).
 
+#include <array>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -350,6 +352,242 @@ RS_TEST(pause_hook_handshake_game_side) {
     }
 }
 
+// --- The 3D view (contract section 9, vectors view3d) ---------------------------
+
+namespace {
+
+// A deep comparison: the same keys, the same order of array items, numbers
+// within 0.001.
+bool deep_same(const Json& a, const Json& b) {
+    if (a.K != b.K) return false;
+    switch (a.K) {
+    case Json::Kind::Number: return std::fabs(a.N - b.N) < 0.001;
+    case Json::Kind::Array:
+        if (a.A.size() != b.A.size()) return false;
+        for (std::size_t i = 0; i < a.A.size(); ++i)
+            if (!deep_same(a.A[i], b.A[i])) return false;
+        return true;
+    case Json::Kind::Object:
+        if (a.O.size() != b.O.size()) return false;
+        for (const auto& kv : a.O) {
+            const Json* v = b.Get(kv.first);
+            if (!v || !deep_same(kv.second, *v)) return false;
+        }
+        return true;
+    default: return playtest::WriteJson(a) == playtest::WriteJson(b);
+    }
+}
+
+// A vectors number: "NaN", "Infinity" and "-Infinity" stand for those numbers.
+bool number_of(const Json& j, double& out) {
+    if (j.K == Json::Kind::Number) { out = j.N; return true; }
+    if (j.K != Json::Kind::String) return false;
+    if (j.S == "NaN") { out = std::nan(""); return true; }
+    if (j.S == "Infinity") { out = HUGE_VAL; return true; }
+    if (j.S == "-Infinity") { out = -HUGE_VAL; return true; }
+    return false;
+}
+
+bool vec_of(const Json* j, std::array<double, 3>& out) {
+    if (!j || j->K != Json::Kind::Array || j->A.size() != 3) return false;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (!number_of(j->A[i], out[i])) return false;
+    return true;
+}
+
+// The vectors' view as the game would hand it over. nullopt with
+// representable true: no camera, the provider has no view. representable
+// false: the input cannot be built at all (a vector of two numbers), which the
+// public type rules out; such a row must expect no view.
+std::optional<View3d> view_of(const Json* j, bool& representable) {
+    representable = true;
+    if (!j || !j->IsObj()) return std::nullopt;
+    const Json* c = j->Get("camera");
+    if (!c || !c->IsObj()) return std::nullopt;
+    View3d v;
+    if (!vec_of(c->Get("position"), v.camera_position) || !vec_of(c->Get("forward"), v.camera_forward) ||
+        !vec_of(c->Get("up"), v.camera_up)) {
+        representable = false;
+        return std::nullopt;
+    }
+    v.obstructed = c->Get("obstructed") && c->Get("obstructed")->B;
+    if (c->Get("obstructed_by")) v.obstructed_by = c->Get("obstructed_by")->S;
+    if (const Json* p = j->Get("player"); p && p->IsObj()) {
+        View3dPlayer player;
+        player.name = p->Get("name") ? p->Get("name")->S : "";
+        if (!vec_of(p->Get("position"), player.position) || !vec_of(p->Get("velocity"), player.velocity)) {
+            representable = false;
+            return std::nullopt;
+        }
+        player.grounded = p->Get("grounded") && p->Get("grounded")->B;
+        player.against_wall = p->Get("against_wall") && p->Get("against_wall")->B;
+        v.player = player;
+    }
+    if (const Json* w = j->Get("world"); w && w->IsObj()) {
+        View3dWorld world;
+        if (!vec_of(w->Get("min"), world.min) || !vec_of(w->Get("max"), world.max)) {
+            representable = false;
+            return std::nullopt;
+        }
+        v.world = world;
+    }
+    v.game_paused = j->Get("game_paused") && j->Get("game_paused")->B;
+    return v;
+}
+
+const Json* view3d_vectors(const Json& v) { return v.Get("view3d"); }
+
+}  // namespace
+
+RS_TEST(pause_hook_view3d_limits) {
+    Json v = vectors();
+    const Json* limits = view3d_vectors(v) ? view3d_vectors(v)->Get("limits") : nullptr;
+    REQUIRE(limits != nullptr);
+    CHECK_EQ(limits->Get("max_bytes")->N, double(playtest::View3dMaxBytes));
+    CHECK_EQ(limits->Get("max_name_chars")->N, double(playtest::View3dMaxNameChars));
+    CHECK_EQ(limits->Get("max_abs")->N, playtest::View3dMaxAbs);
+    CHECK_EQ(limits->Get("min_direction_length")->N, playtest::View3dMinDirection);
+    CHECK_EQ(limits->Get("decimals")->N, double(playtest::View3dDecimals));
+}
+
+RS_TEST(pause_hook_view3d_encode) {
+    Json v = vectors();
+    REQUIRE(view3d_vectors(v) != nullptr);
+    int checked = 0;
+    for (const Json& c : view3d_vectors(v)->Get("encode")->A) {
+        ++checked;
+        bool representable = true;
+        const std::optional<View3d> view = view_of(c.Get("view"), representable);
+        const Json* expect = c.Get("expect");
+        bool ok;
+        if (!representable) {
+            ok = expect->K == Json::Kind::Null;  // the type cannot carry it; the row must be no view
+        } else {
+            const std::optional<Json> got = playtest::EncodeView3d(view);
+            ok = expect->K == Json::Kind::Null ? !got : (got && deep_same(*got, *expect));
+            // Never NaN, infinity or -0 on the wire, and it reads back as JSON.
+            if (got) {
+                const std::string text = playtest::WriteJson(*got);
+                ok = ok && playtest::ParseJson(text).has_value() && text.find("-0,") == std::string::npos &&
+                     text.find("-0]") == std::string::npos && text.find("nan") == std::string::npos &&
+                     text.find("inf") == std::string::npos;
+            }
+        }
+        if (!CHECK(ok)) std::printf("    case: %s\n", c.Get("name")->S.c_str());
+    }
+    CHECK(checked >= 20);
+}
+
+RS_TEST(pause_hook_view3d_requests) {
+    Json v = vectors();
+    REQUIRE(view3d_vectors(v) != nullptr);
+    int checked = 0;
+    for (const Json& c : view3d_vectors(v)->Get("requests")->A) {
+        ++checked;
+        playtest::TimeCore core;
+        const std::string provider = c.Get("provider")->S;
+        bool representable = true;
+        const std::optional<View3d> view = view_of(c.Get("view"), representable);
+        REQUIRE(representable);
+        int calls = 0;
+        if (provider == "view") core.ViewProvider = [&] { ++calls; return view; };
+        else if (provider == "no_view") core.ViewProvider = [&] { ++calls; return std::optional<View3d>(); };
+        else if (provider == "throws")
+            core.ViewProvider = [&]() -> std::optional<View3d> { ++calls; throw std::runtime_error("no camera yet"); };
+        if (c.Get("start")->S == "paused")
+            core.Handle(*playtest::ParseJson("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"pause\",\"params\":{\"timeout_ms\":1000}}"));
+        const Json before = core.State();
+        // A state request re-arms the watchdog: 900 ms, the request, 900 ms more stays paused.
+        core.Frame(900);
+        auto answer = core.Handle(*c.Get("request"));
+        const Json* expect = c.Get("expect");
+        bool ok;
+        if (expect->Has("error")) {
+            ok = answer && answer->Has("error") && same(*answer->Get("error")->Get("code"), *expect->Get("error")) &&
+                 subset(core.State(), *expect->Get("after")) && core.Paused == before.Get("paused")->B &&
+                 core.Scale == before.Get("scale")->N && calls == 0;
+        } else {
+            const Json* result = answer && answer->Has("result") ? answer->Get("result") : nullptr;
+            ok = result && subset(*result, *expect->Get("result"));
+            if (expect->Has("no_view3d")) ok = ok && !result->Has("view3d");
+            if (expect->Has("view3d")) ok = ok && result->Has("view3d") && deep_same(*result->Get("view3d"), *expect->Get("view3d"));
+            if (ok && core.Paused) {
+                core.Frame(900);
+                ok = core.Paused && core.Take().empty();
+            }
+        }
+        if (!CHECK(ok)) std::printf("    case: %s\n", c.Get("name")->S.c_str());
+    }
+    CHECK(checked >= 10);
+}
+
+RS_TEST(pause_hook_view3d_hello) {
+    Json v = vectors();
+    REQUIRE(view3d_vectors(v) != nullptr);
+    int checked = 0;
+    for (const Json& c : view3d_vectors(v)->Get("hello")->A) {
+        if (c.Get("engine_clock")->B) continue;  // plain C++ has no engine clock
+        ++checked;
+        const playtest::HelloMode mode = playtest::HelloModeFor(false, c.Get("handler")->B, false, c.Get("view3d")->B);
+        std::vector<std::string> sent;
+        playtest::Channel ch(std::string(64, 'a'), "run_1", std::string(64, 'b'), std::make_shared<playtest::TimeCore>(),
+                             [&](const std::string& l) { sent.push_back(l); });
+        ch.SayHello("cpp", "test", "host", mode.PauseMode, mode.Unscaled, mode.Capable, mode.OfferView3d);
+        auto hello = playtest::ParseJson(sent.back().substr(0, sent.back().size() - 1));
+        REQUIRE(hello.has_value());
+        const bool ok = deep_same(*hello->Get("params")->Get("capabilities"), *c.Get("expect")->Get("capabilities"));
+        if (!CHECK(ok)) std::printf("    case: %s\n", c.Get("name")->S.c_str());
+    }
+    CHECK_EQ(checked, 3);
+}
+
+RS_TEST(pause_hook_view3d_names_and_numbers) {
+    // 70 two-byte characters are cut to 64 whole ones; a stray byte and DEL are dropped.
+    std::string name;
+    for (int i = 0; i < 70; ++i) name += "\xc3\xa9";
+    std::string cut = playtest::CleanName(name);
+    CHECK_EQ(cut.size(), std::size_t(128));
+    CHECK_EQ(playtest::CleanName("Wa\x7fll\xff_3\xe2\x82"), std::string("Wall_3"));
+    CHECK_EQ(playtest::CleanName(std::string(100, '\x01')), std::string());
+    // A four-byte character at the limit stays whole.
+    std::string emoji = std::string(63, 'x') + "\xf0\x9f\x90\xa6" + "yy";
+    CHECK_EQ(playtest::CleanName(emoji), std::string(63, 'x') + "\xf0\x9f\x90\xa6");
+
+    View3d view;
+    view.camera_position = {-0.0004, 1.7, 1.0005};
+    view.camera_forward = {0, 0, -1};
+    view.camera_up = {0, 1, 0};
+    view.obstructed = true;
+    view.obstructed_by = "\t";
+    auto encoded = playtest::EncodeView3d(view);
+    REQUIRE(encoded.has_value());
+    const std::string text = playtest::WriteJson(*encoded);
+    CHECK(text.find("\"position\":[0,1.7,") != std::string::npos);  // no -0, and 1.7 is written short
+    CHECK(text.find("obstructed_by") == std::string::npos);
+    CHECK(text.find("player") == std::string::npos && text.find("world") == std::string::npos);
+    CHECK(text.find("\"game_paused\":false") != std::string::npos);
+    // Exactly the limit is still a view.
+    view.camera_position = {1000000, -1000000, 0};
+    CHECK(playtest::EncodeView3d(view).has_value());
+    view.camera_up = {0, 0.0000009, 0};
+    CHECK(!playtest::EncodeView3d(view).has_value());
+    CHECK(!playtest::EncodeView3d(std::nullopt).has_value());
+    // JSON never carries NaN or infinity, whatever reaches the writer.
+    CHECK_EQ(playtest::WriteJson(Json::Num(std::nan(""))), std::string("null"));
+    CHECK_EQ(playtest::WriteJson(Json::Num(0.1)), std::string("0.1"));
+}
+
+RS_TEST(pause_hook_view3d_public_api) {
+    // Inactive: registering and clearing a provider is harmless.
+    PlaytestControlOptions options;
+    options.playtest_control = false;
+    PlaytestControl off(options);
+    off.set_view_provider([] { return std::optional<View3d>(View3d{}); });
+    off.set_view_provider(nullptr);
+    off.tick(16);
+    CHECK(off.closed());
+}
+
 RS_TEST(pause_hook_inactive_without_environment) {
     PlaytestControlOptions options;
     options.playtest_control = false;
@@ -440,9 +678,17 @@ RS_TEST(pause_hook_loopback_pause_and_advance) {
     REQUIRE(game.active());
     std::vector<double> applied;
     game.set_time_handler([&](double s) { applied.push_back(s); return true; });
+    game.set_view_provider([] {
+        View3d view;
+        view.camera_position = {0, 1.7, 4};
+        view.camera_forward = {0, 0, -2};
+        view.camera_up = {0, 1, 0};
+        view.player = View3dPlayer{"Player", {0, 0.9, 4}, {0, 0, -3.5}, true, false};
+        return std::optional<View3d>(view);
+    });
 
     std::atomic<int> stage{0};
-    std::string hello_line, pause_answer, advance_answer;
+    std::string hello_line, pause_answer, advance_answer, view_answer;
     bool proof_ok = false;
     std::thread thread([&] {
         int fd = ::accept(runner.listener, nullptr, nullptr);
@@ -469,6 +715,8 @@ RS_TEST(pause_hook_loopback_pause_and_advance) {
         FakeRunner::read_line(fd, buffer, pause_answer);
         FakeRunner::write_line(fd, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"advance\",\"params\":{\"ms\":100}}");
         FakeRunner::read_line(fd, buffer, advance_answer);
+        FakeRunner::write_line(fd, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"state\",\"params\":{\"view3d\":true}}");
+        FakeRunner::read_line(fd, buffer, view_answer);
         stage = 1;
         while (stage.load() == 1) std::this_thread::sleep_for(std::chrono::milliseconds(2));
         ::close(fd);  // the runner goes away
@@ -479,6 +727,11 @@ RS_TEST(pause_hook_loopback_pause_and_advance) {
     CHECK(hello_line.find(runner.nonce) == std::string::npos);
     CHECK(hello_line.find("\"pause_mode\":\"callback\"") != std::string::npos);
     CHECK(hello_line.find("\"advance\"") != std::string::npos);
+    CHECK(hello_line.find("\"state\",\"view3d\"]") != std::string::npos);
+    auto view = playtest::ParseJson(view_answer);
+    const Json* view3d = view && view->Get("result") ? view->Get("result")->Get("view3d") : nullptr;
+    CHECK(view3d && view3d->Get("camera") && view3d->Get("camera")->Get("forward")->A[2].N == -1.0 &&
+          view3d->Get("player")->Get("name")->S == "Player" && !view3d->Has("world"));
     CHECK(pause_answer.find("\"paused\":true") != std::string::npos);
     auto adv = playtest::ParseJson(advance_answer);
     CHECK(adv && adv->Get("result") && adv->Get("result")->Get("advanced_ms") &&

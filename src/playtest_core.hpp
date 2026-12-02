@@ -10,11 +10,14 @@
 #pragma once
 
 #include "delivery.hpp"
+#include "ravensight/playtest_control.hpp"
 #include "storage.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -259,8 +262,17 @@ inline std::string WriteJson(const Json& J)
 	case Json::Kind::Number:
 	{
 		char B[40];
-		if (std::floor(J.N) == J.N && std::fabs(J.N) < 9e15) std::snprintf(B, sizeof B, "%lld", static_cast<long long>(J.N));
-		else std::snprintf(B, sizeof B, "%.17g", J.N);
+		if (!std::isfinite(J.N)) std::snprintf(B, sizeof B, "null");  // JSON has no NaN or infinity
+		else if (std::floor(J.N) == J.N && std::fabs(J.N) < 9e15) std::snprintf(B, sizeof B, "%lld", static_cast<long long>(J.N));
+		else
+		{
+			// The shortest form that reads back as the same number (1.7, not 1.6999999999999999).
+			for (int Digits = 15; Digits <= 17; ++Digits)
+			{
+				std::snprintf(B, sizeof B, "%.*g", Digits, J.N);
+				if (std::strtod(B, nullptr) == J.N) break;
+			}
+		}
 		Out = B;
 		break;
 	}
@@ -376,6 +388,102 @@ inline std::string VerifyRunnerAnswer(const Json& M, const std::string& NonceHex
 	return Proof(NonceHex, "game", Rc->S);
 }
 
+// --- The 3D view (contract section 9) ------------------------------------------
+
+constexpr std::size_t View3dMaxBytes = 4096;
+constexpr std::size_t View3dMaxNameChars = 64;
+constexpr double View3dMaxAbs = 1000000.0;
+constexpr double View3dMinDirection = 0.000001;
+constexpr int View3dDecimals = 3;
+
+/** Rounded to 3 decimals, half away from zero, never -0. */
+inline double Round3(double V) { return std::round(V * 1000.0) / 1000.0 + 0.0; }
+
+/**
+ * A name without control characters (below U+0020, and U+007F), cut to 64
+ * code points. UTF-8 in and out: a sequence is never split, and a byte that
+ * is not part of a well formed sequence is dropped.
+ */
+inline std::string CleanName(const std::string& S)
+{
+	std::string Out;
+	std::size_t Count = 0;
+	for (std::size_t I = 0; I < S.size() && Count < View3dMaxNameChars;)
+	{
+		const unsigned char C = static_cast<unsigned char>(S[I]);
+		const std::size_t N = C < 0x80 ? 1 : (C >> 5) == 0x6 ? 2 : (C >> 4) == 0xE ? 3 : (C >> 3) == 0x1E ? 4 : 0;
+		bool Whole = N > 0 && I + N <= S.size();
+		for (std::size_t K = 1; Whole && K < N; ++K) Whole = (static_cast<unsigned char>(S[I + K]) >> 6) == 0x2;
+		if (!Whole) { ++I; continue; }
+		if (!(N == 1 && (C < 0x20 || C == 0x7f)))
+		{
+			Out.append(S, I, N);
+			++Count;
+		}
+		I += N;
+	}
+	return Out;
+}
+
+/** The view3d object the SDK answers (vectors view3d.encode), or nullopt for no view (JSON null). */
+inline std::optional<Json> EncodeView3d(const std::optional<::ravensight::View3d>& In)
+{
+	if (!In) return std::nullopt;
+	const ::ravensight::View3d& V = *In;
+	bool Bad = false;
+	auto Vec = [&Bad](const std::array<double, 3>& A) {
+		Json J = Json::Arr();
+		for (double N : A)
+		{
+			if (!std::isfinite(N) || std::fabs(N) > View3dMaxAbs) { Bad = true; return Json::Arr(); }
+			J.A.push_back(Json::Num(Round3(N)));
+		}
+		return J;
+	};
+	auto Unit = [&Bad, &Vec](const std::array<double, 3>& A) {
+		Json J = Vec(A);
+		if (Bad) return J;
+		const double L = std::sqrt(A[0] * A[0] + A[1] * A[1] + A[2] * A[2]);
+		if (!(L >= View3dMinDirection)) { Bad = true; return J; }
+		J = Json::Arr();
+		for (double N : A) J.A.push_back(Json::Num(Round3(N / L)));
+		return J;
+	};
+	Json Out = Json::Obj();
+	Json& Cam = Out["camera"];
+	Cam["position"] = Vec(V.camera_position);
+	Cam["forward"] = Unit(V.camera_forward);
+	Cam["up"] = Unit(V.camera_up);
+	Cam["obstructed"] = Json::Boolean(V.obstructed);
+	if (V.obstructed)
+	{
+		const std::string By = CleanName(V.obstructed_by);
+		if (!By.empty()) Cam["obstructed_by"] = Json::Str(By);
+	}
+	if (V.player)
+	{
+		Json& P = Out["player"];
+		const std::string Name = CleanName(V.player->name);
+		P["name"] = Json::Str(Name.empty() ? "player" : Name);
+		P["position"] = Vec(V.player->position);
+		P["velocity"] = Vec(V.player->velocity);
+		P["grounded"] = Json::Boolean(V.player->grounded);
+		P["against_wall"] = Json::Boolean(V.player->against_wall);
+	}
+	if (V.world)
+	{
+		const Json Min = Vec(V.world->min), Max = Vec(V.world->max);
+		if (!Bad && Min.A[0].N <= Max.A[0].N && Min.A[1].N <= Max.A[1].N && Min.A[2].N <= Max.A[2].N)
+		{
+			Out["world"]["min"] = Min;
+			Out["world"]["max"] = Max;
+		}
+	}
+	Out["game_paused"] = Json::Boolean(V.game_paused);
+	if (Bad || WriteJson(Out).size() > View3dMaxBytes) return std::nullopt;
+	return Out;
+}
+
 // --- The time core --------------------------------------------------------------
 
 class TimeCore {
@@ -391,6 +499,14 @@ public:
 	double Initial = 1.0;
 	double ClockMs = 0.0;
 	long long Frames = 0;
+
+	/**
+	 * The game's 3D view for `state` with `view3d: true` (contract section 9);
+	 * empty when the game offers none. Called on the thread that ticks the
+	 * channel. nullopt is no view right now; a provider that throws answers
+	 * no view too.
+	 */
+	std::function<std::optional<::ravensight::View3d>()> ViewProvider;
 
 	double EngineScale() const { return Paused ? 0.0 : Scale; }
 	bool Busy() const { return Adv.has_value(); }
@@ -452,8 +568,18 @@ public:
 		}
 		if (Name == "state")
 		{
+			const Json* Want = Params.Get("view3d");
+			if (Want && Want->K != Json::Kind::Bool) return Error(IdJ, -32602, "view3d must be true or false");
 			if (Paused && WatchdogAt >= 0) Arm(TimeoutMs);
-			return Ok(IdJ);
+			Json A = Ok(IdJ);
+			if (Want && Want->B && ViewProvider)
+			{
+				std::optional<::ravensight::View3d> View;
+				try { View = ViewProvider(); } catch (...) { View.reset(); }
+				const std::optional<Json> Encoded = EncodeView3d(View);
+				A["result"]["view3d"] = Encoded ? *Encoded : Json();
+			}
+			return A;
 		}
 		return Error(IdJ, -32601, "unknown method");
 	}
@@ -573,6 +699,7 @@ struct HelloMode {
 	std::string PauseMode;    // "engine", "callback" or "none"
 	std::string Unscaled;     // "keeps_running", "stops" or "unknown"
 	bool Capable = false;     // true: the five capabilities, false: []
+	bool OfferView3d = false; // true: "view3d" after "state" (contract section 9)
 };
 
 /**
@@ -580,10 +707,11 @@ struct HelloMode {
  * vectors hello_modes.cases). Plain C++ has no engine clock (EngineClock false):
  * without a handler the hello says "none", "unknown" and [] whatever the game declared.
  */
-inline HelloMode HelloModeFor(bool EngineClock, bool Handler, bool UnscaledTimeStops)
+inline HelloMode HelloModeFor(bool EngineClock, bool Handler, bool UnscaledTimeStops, bool ViewProvider = false)
 {
-	if (!EngineClock && !Handler) return HelloMode{"none", "unknown", false};
-	return HelloMode{Handler ? "callback" : "engine", Handler && UnscaledTimeStops ? "stops" : "keeps_running", true};
+	// A "none" hello lists nothing, so it never offers the view (vectors view3d.hello).
+	if (!EngineClock && !Handler) return HelloMode{"none", "unknown", false, false};
+	return HelloMode{Handler ? "callback" : "engine", Handler && UnscaledTimeStops ? "stops" : "keeps_running", true, ViewProvider};
 }
 
 // --- The game's end of the line protocol (no sockets) ------------------------------
@@ -604,7 +732,7 @@ public:
 	bool Closed = false;
 
 	/** Step 1, once connected. */
-	void SayHello(const std::string& Sdk, const std::string& SdkVersion, const std::string& Engine, const std::string& PauseMode, const std::string& Unscaled, bool Capable = true)
+	void SayHello(const std::string& Sdk, const std::string& SdkVersion, const std::string& Engine, const std::string& PauseMode, const std::string& Unscaled, bool Capable = true, bool OfferView3d = false)
 	{
 		Json H = Json::Obj();
 		H["jsonrpc"] = Json::Str("2.0");
@@ -619,6 +747,7 @@ public:
 		P["engine"] = Json::Str(Engine);
 		Json Caps = Json::Arr();
 		if (Capable) for (const char* C : {"pause", "resume", "time_scale", "advance", "state"}) Caps.A.push_back(Json::Str(C));
+		if (Capable && OfferView3d) Caps.A.push_back(Json::Str("view3d"));
 		P["capabilities"] = Caps;
 		P["pause_mode"] = Json::Str(PauseMode);
 		P["unscaled_time"] = Json::Str(Unscaled);

@@ -19,8 +19,10 @@
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace ravensight {
@@ -31,6 +33,48 @@ struct PlaytestControlOptions {
     /// Shown in the hello as the engine, for the run's report (for example
     /// "my engine 2.1"). Never sent anywhere else.
     std::string engine = "C++";
+};
+
+/// The tracked player body in a View3d.
+struct View3dPlayer {
+    /// Its object name (control characters are dropped, cut to 64
+    /// characters; empty is sent as "player").
+    std::string name;
+    std::array<double, 3> position{};
+    /// Metres per second.
+    std::array<double, 3> velocity{};
+    /// It stands on a floor.
+    bool grounded = false;
+    /// A wall blocked it since the previous read (false when you cannot tell).
+    bool against_wall = false;
+};
+
+/// The axis aligned bounds of the level's static solid geometry.
+struct View3dWorld {
+    std::array<double, 3> min{};
+    std::array<double, 3> max{};
+};
+
+/// The game's 3D view for the playtest runner's 3D checks (contract section
+/// 9). Metres, Y up, the engine's own handedness. Read only by the local
+/// runner that launched the game; nothing is sent to Ravensight.
+struct View3d {
+    /// The camera the player sees through.
+    std::array<double, 3> camera_position{};
+    /// Directions of that camera; any length above 0.000001 (sent as unit).
+    std::array<double, 3> camera_forward{};
+    std::array<double, 3> camera_up{};
+    /// Solid geometry within the camera's near plane distance, not counting
+    /// the player or what the camera rides on.
+    bool obstructed = false;
+    /// What is in the way, when obstructed (optional).
+    std::string obstructed_by;
+    /// Empty when the game tracks no player body.
+    std::optional<View3dPlayer> player;
+    /// Empty when the level's bounds are not known.
+    std::optional<View3dWorld> world;
+    /// The game's own pause (a pause menu), never the pause the runner holds.
+    bool game_paused = false;
 };
 
 class PlaytestControl {
@@ -52,6 +96,15 @@ public:
     /// says it can be paused. unscaled_time_stops: true when nothing driven
     /// by real time moves while the game is paused.
     void set_time_handler(std::function<bool(double)> handler, bool unscaled_time_stops = false);
+
+    /// Opt in to the runner's 3D checks: the provider returns the current
+    /// view, or std::nullopt when there is none right now (no camera, a
+    /// loading screen). Called on the game thread from tick(), only when the
+    /// runner asks for the view; a provider that throws answers no view.
+    /// Register it before the first tick() (with a time handler: a game the
+    /// runner cannot pause offers no view). An empty function switches the
+    /// view off.
+    void set_view_provider(std::function<std::optional<View3d>()> provider);
 
     /// Call once a frame on the game thread with the real milliseconds since
     /// the last frame. scaled_ms is the game time the frame ran, when the
