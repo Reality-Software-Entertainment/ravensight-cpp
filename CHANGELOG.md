@@ -2,6 +2,46 @@
 
 All notable changes to this library are documented here.
 
+## [Unreleased]
+
+### Added
+
+* Game frames for the playtest: `PlaytestControl::set_frame_provider`
+  (returns a `ravensight::Frame` now) or `set_deferred_frame_provider`
+  (hands the frame back later through a callback, for a game that reads its
+  screen after drawing). With a provider and a time handler the hello offers
+  `frame`, and the runner sees the game through the PNGs the game takes
+  itself, sent in chunks of 36,864 bytes, so it needs no screen capture
+  permission. A provider that gives nothing, throws, gives an image over the
+  limits or nothing within 2,000 ms answers no frame. Read only by the local
+  runner; nothing is sent to Ravensight. Checked against the `frame` section
+  of `pause-hook-vectors.json`.
+* An opt-in 3D view for the playtest: `PlaytestControl::set_view_provider`
+  with `ravensight::View3d` (camera, optional player and level bounds, in
+  metres with Y up). With a provider and a time handler the hello offers
+  `view3d`, and a `state` request with `view3d: true` answers the checked,
+  rounded view, or `null` when there is none or the provider throws. Read
+  only by the local runner; nothing is sent to Ravensight. Checked against
+  the `view3d` section of `pause-hook-vectors.json`.
+* The playtest pause hook: `ravensight::PlaytestControl`
+  (`<ravensight/playtest_control.hpp>`). During a playtest run it lets the
+  runner pause, slow down or step the game's clock between the playtester's
+  decisions. Plain C++ has no engine clock, so the game registers a handler
+  with `set_time_handler` and applies the scale it is given; a game without a
+  handler advertises no capabilities and is played in real time as before.
+  Off unless the runner's three playtest variables are set, desktop only,
+  loopback only, mutual HMAC-SHA256 handshake (the launch secret never
+  crosses the socket), and every pause times out and resumes on its own.
+  The core is a port of the Unreal plugin's engine-free core, checked
+  against the shared `pause-hook-vectors.json` and over a real loopback
+  socket.
+* The pause hook's hello says `pause_mode: "none"`, `unscaled_time:
+  "unknown"` and no capabilities when the game registered no handler. A
+  pause that times out, or a runner that goes away, now always resumes the
+  game, even when the handler refuses or throws; the `auto_resumed`
+  notification says `handler_refused`. The handshake challenge uses only the
+  operating system's cryptographic random source, never a weaker fallback.
+
 ## [0.7.0] - 2026-11-29
 
 Sampled positions for Level heatmaps.
