@@ -2,7 +2,7 @@
 
 All notable changes to this library are documented here.
 
-## [Unreleased]
+## [0.8.0] - 2026-12-03
 
 ### Added
 
