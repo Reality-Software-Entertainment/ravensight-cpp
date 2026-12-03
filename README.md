@@ -58,7 +58,7 @@ issue with anything you hit.
 include(FetchContent)
 FetchContent_Declare(ravensight
     GIT_REPOSITORY https://github.com/Reality-Software-Entertainment/ravensight-cpp.git
-    GIT_TAG v0.7.0)
+    GIT_TAG v0.8.0)
 FetchContent_MakeAvailable(ravensight)
 
 target_link_libraries(your_game PRIVATE ravensight::ravensight)
@@ -688,11 +688,15 @@ include/ravensight/
   curl_transport.hpp   the built in libcurl transport
   json.hpp             small JSON writer and reader
   error_capture.hpp    LogLevel, ravensight::log and log_sink
+  playtest_control.hpp PlaytestControl: the playtest pause hook
   version.hpp          RAVENSIGHT_VERSION
 src/
   storage.hpp/.cpp     storage directory, files, SHA-256, random bytes
   error_capture.hpp/.cpp  scrub, caps, trail, crash records, terminate and
                        signal hooks
+  playtest_core.hpp    the pause hook's rules: control string, handshake,
+                       time core, line protocol (no sockets)
+  playtest_control.cpp the pause hook's non-blocking loopback socket
 ```
 
 `Queue` makes every batching, backoff and retry decision as a pure function
@@ -990,6 +994,182 @@ With a token the client:
 
 A token without a run id never runs as a real player: the client stops for
 the run with `session_failed` and logs once.
+
+### Pause hook (time control between decisions)
+
+A playtester's model takes a while to decide, and a live game keeps running
+meanwhile. The pause hook lets the playtest runner stop the game's clock
+between decisions, slow it down, or run it for an exact stretch of game time.
+
+Plain C++ has no engine clock the SDK could stop, so it does not pause your
+game by itself. It hands your game the scale to run at, and your game applies
+it. Create one `ravensight::PlaytestControl` at startup, register a handler
+before the first `tick`, call `tick` once a frame and multiply your
+simulation's delta time by `time_scale()`:
+
+```cpp
+#include <ravensight/playtest_control.hpp>
+
+ravensight::PlaytestControl playtest;   // off unless the runner launched the game
+double game_speed = 1.0;
+playtest.set_time_handler([&](double scale) {
+    game_speed = scale;   // 0 paused, 0 < scale <= 1 slowed or normal
+    return true;          // false refuses the change
+}, /* unscaled_time_stops = */ false);
+
+while (running) {
+    double real_ms = frame_milliseconds();
+    playtest.tick(real_ms);              // never blocks
+    update(real_ms * game_speed);        // or real_ms * playtest.time_scale()
+    render();
+}
+```
+
+* **A game that does not register a handler is not paused.** Its hello tells
+  the runner it cannot be paused (`pause_mode` `none`, `unscaled_time`
+  `unknown`, no capabilities, whatever `unscaled_time_stops` says), and the
+  run plays it in real time exactly as before. With a handler the hello says
+  `pause_mode` `callback`. `time_scale()` still works for a game that
+  only reads it, but only the handler says the game applies it.
+* Pass `true` for `unscaled_time_stops` only when nothing driven by real
+  time (UI animation, timers on the wall clock) moves while the scale is 0.
+  The run's report states it.
+* It starts only when `RAVENSIGHT_PLAYTEST_CONTROL`,
+  `RAVENSIGHT_PLAYTEST_TOKEN` and `RAVENSIGHT_PLAYTEST_RUN_ID` are all set
+  (the runner sets them when it launches the game), on Windows, macOS or
+  Linux. A player's build never has them, so it never opens a socket. The
+  command line does not turn it on. Switch it off with
+  `PlaytestControlOptions::playtest_control = false`.
+* It needs no ingest key and sends nothing to Ravensight. It connects only
+  to the runner on `127.0.0.1`, and both sides prove they hold the launch's
+  secret before any command is obeyed; the secret itself never crosses the
+  socket and is never logged.
+* A pause always ends: with no word from the runner for the pause's time
+  limit (30 seconds by default), and at once if the runner goes away, the
+  game gets its own speed back. The handler is called once with the new
+  scale, and the pause ends whatever it returns: `time_scale()` is the
+  running scale again and the run records whether your handler refused. A
+  refusal only keeps the state as it was when the runner itself asked.
+* The handshake's challenge comes from the operating system's
+  cryptographic random source (`BCryptGenRandom` on Windows, `getentropy`
+  on macOS and Linux, else `/dev/urandom`). If none works the hook stays
+  off.
+* Not thread safe: construct it, register the handler and call `tick` on
+  the game thread.
+
+### 3D view for the playtest
+
+The playtest runner can check a 3D game for the player stuck on geometry or
+falling out of the world, the camera inside a wall or upside down, and moves
+that go nowhere. It needs your game's own numbers, so this is opt in: register
+a view provider next to the time handler, before the first `tick`.
+
+```cpp
+playtest.set_view_provider([&]() -> std::optional<ravensight::View3d> {
+    if (!camera) return std::nullopt;            // no 3D view right now
+    ravensight::View3d view;
+    view.camera_position = {cam.x, cam.y, cam.z};
+    view.camera_forward = {fwd.x, fwd.y, fwd.z}; // any length, sent as unit
+    view.camera_up = {up.x, up.y, up.z};
+    view.obstructed = camera_inside_geometry();  // solid within the near plane
+    view.obstructed_by = "Wall_03";              // optional
+    view.player = ravensight::View3dPlayer{"Player", {px, py, pz}, {vx, vy, vz},
+                                           /* grounded = */ true, /* against_wall = */ false};
+    view.world = ravensight::View3dWorld{{-30, -1, -30}, {30, 12, 30}};  // optional level bounds
+    view.game_paused = pause_menu_open;          // your own pause, not the runner's
+    return view;
+});
+```
+
+* Metres, with Y up. `player` and `world` are optional; without `world`
+  there is no "fell out of the world" check.
+* The runner asks only when the hello offered the view: a provider was
+  registered when the game connected and a time handler was registered too
+  (a game the runner cannot pause offers nothing). Pass an empty function to
+  switch the view off.
+* Only the local runner that launched the game reads it, over the same
+  loopback channel. Nothing is sent to Ravensight, and nothing is read on its
+  own: the provider runs on the game thread inside `tick`, only when the
+  runner asks.
+* The SDK checks what you return: a view with a number that is not finite or
+  is above 1,000,000 in size, or a direction shorter than 0.000001, is sent as
+  no view. Numbers are rounded to 3 decimals, names lose control characters
+  and are cut to 64 characters. A provider that throws answers no view.
+
+### Game frames for the playtest
+
+The playtest runner has to see your game. It can take a screenshot of the
+window, but on some systems that needs a permission the person running the
+playtest may not have given. Your game can hand the runner its own frames
+instead: register a frame provider next to the time handler, before the
+first `tick`.
+
+There are two forms. `set_frame_provider` answers at once: it returns a
+`ravensight::Frame` (the PNG's width, height and bytes) or `std::nullopt`.
+`set_deferred_frame_provider` is for a game that can only read its screen
+later in its frame loop, after drawing: the SDK hands it a callback, and the
+game calls that callback once with the frame when it has it. The answer goes
+to the runner on the next `tick`.
+
+With raylib, read the screen after drawing and before `EndDrawing`:
+
+```cpp
+#include <raylib.h>
+#include <rlgl.h>
+#include <ravensight/playtest_control.hpp>
+
+std::optional<ravensight::Frame> read_screen() {
+    rlDrawRenderBatchActive();   // draw what raylib has batched so far
+    Image image = LoadImageFromScreen();
+    int size = 0;
+    unsigned char* png = ExportImageToMemory(image, ".png", &size);
+    std::optional<ravensight::Frame> frame;
+    if (png && size > 0) frame = ravensight::Frame{image.width, image.height, {png, png + size}};
+    if (png) MemFree(png);
+    UnloadImage(image);
+    return frame;
+}
+
+ravensight::FrameCallback frame_wanted;
+playtest.set_deferred_frame_provider([&](ravensight::FrameCallback deliver) {
+    frame_wanted = std::move(deliver);   // the runner asked: send the next drawn frame
+});
+
+while (!WindowShouldClose()) {
+    playtest.tick(GetFrameTime() * 1000.0);
+    update(GetFrameTime() * playtest.time_scale());
+    BeginDrawing();
+    draw_game();
+    if (frame_wanted) {
+        auto deliver = std::move(frame_wanted);
+        frame_wanted = nullptr;
+        deliver(read_screen());
+    }
+    EndDrawing();
+}
+```
+
+* raylib keeps shapes and text in a batch until `EndDrawing`, so without
+  `rlDrawRenderBatchActive()` the image shows only the cleared background.
+* Your game keeps drawing while the runner holds it paused, so frames work
+  while paused and taking one does not run game time.
+* Send the whole drawable area at its pixel size, as the player sees it. On
+  a high density display with `FLAG_WINDOW_HIGHDPI` that is the render size
+  (for example 1280 by 720 for a 640 by 360 window), which
+  `LoadImageFromScreen` already gives.
+* The runner asks only when the hello offered frames: a provider was
+  registered when the game connected and a time handler was registered too
+  (a game the runner cannot pause offers nothing). Pass an empty function to
+  switch frames off. Registering one form replaces the other.
+* The SDK sends no frame when the provider gives nothing, throws, gives an
+  image with a side outside 1 to 16,384 pixels, no bytes or more than
+  16,777,216 bytes, or when a deferred provider has not answered within 2,000
+  ms of the real time passed to `tick`. A callback called after that, or
+  called twice, is ignored.
+* Call the callback on the game thread, the thread that calls `tick`.
+* Only the local runner that launched the game reads the frames, over the
+  same loopback channel, in pieces of 36,864 bytes. Nothing is sent to
+  Ravensight, and no frame is taken unless the runner asks.
 
 ## License
 
